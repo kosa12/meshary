@@ -16,7 +16,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,14 +69,13 @@ public abstract class HttpIntegrationTest {
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
-    protected static JsonNode assertProblem(HttpResponse<String> response, int status, String code) {
+    protected static void assertProblem(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         var problem = JSON.readTree(response.body());
         assertThat(problem.path("status").asInt()).isEqualTo(status);
         assertThat(problem.path("code").asString()).isEqualTo(code);
         assertThat(problem.path("detail").asString()).isNotBlank();
-        return problem;
     }
 
     protected HttpRequest.Builder request(String path) {

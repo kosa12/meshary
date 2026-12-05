@@ -12,9 +12,12 @@ import java.net.Socket;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.UUID;
 
 import org.jooq.DSLContext;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -71,10 +74,16 @@ class DraftFilesTest extends HttpIntegrationTest {
             assertThat(created.path("path").asString()).isEqualTo("parts/gear a.stl");
             assertThat(created.path("kind").asString()).isEqualTo("MESH");
             assertThat(created.path("sizeBytes").asLong()).isEqualTo(data.length);
+            assertThat(created.path("format").asString()).isEqualTo("stl");
+            var sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+            assertThat(created.path("sha256").asString()).isEqualTo(sha256);
+            assertThat(created.path("createdAt").asLong()).isPositive();
             assertThat(read(send(owner, upload(folder + "/" + id, csrf(owner), "renamed.obj", new byte[]{1})), 200))
                     .isEqualTo(created);
             var second = read(send(owner, upload(folder + "/" + otherId, csrf(owner), "gear-b.obj", data)), 201);
             assertThat(second.path("id").asString()).isEqualTo(otherId);
+            assertThat(second.path("format").asString()).isEqualTo("obj");
+            assertThat(second.path("sha256").asString()).isEqualTo(sha256);
             assertThat(read(get(owner, folder), 200)).hasSize(2);
             assertThat(database.selectDistinct(REVISION_FILES.BLOB_ID).from(REVISION_FILES)
                     .where(REVISION_FILES.REVISION_ID.eq(model.path("draftId").asString())).fetch()).hasSize(1);
@@ -144,7 +153,7 @@ class DraftFilesTest extends HttpIntegrationTest {
             var third = folder + "/" + UUID.randomUUID();
             var token = csrf(owner);
             var bytes = new byte[]{1, 2, 3};
-            try (var firstUpload = beginUpload(owner, first, token); var secondUpload = beginUpload(owner, second, token)) {
+            try (var _ = beginUpload(owner, first, token); var _ = beginUpload(owner, second, token)) {
                 assertProblem(send(owner, upload(third, token, "third.stl", bytes)), 429, "uploads_busy");
                 assertThat(read(get(owner, folder), 200)).isEmpty();
             }
@@ -171,7 +180,7 @@ class DraftFilesTest extends HttpIntegrationTest {
             int before = database.fetchCount(BLOBS.where(BLOBS.OWNER_ID.eq(ownerId.toString())));
             var input = new ByteArrayInputStream(fileId.toString().getBytes(UTF_8)) {
                 @Override
-                public int read(byte[] bytes) {
+                public int read(byte @NonNull [] bytes) {
                     database.deleteFrom(MODELS).where(MODELS.ID.eq(modelId.toString())).execute();
                     return super.read(bytes, 0, bytes.length);
                 }

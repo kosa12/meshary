@@ -2,6 +2,7 @@ import { Mesh } from 'three'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { checkPreviewSize, MAX_TRIANGLES, type MeshData, type MeshFormat } from './meshPreview'
+import { parseThreeMf } from './threeMf'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -121,7 +122,8 @@ function hasSurface(positions: Float32Array) {
 
 export function parseMesh(format: MeshFormat, data: ArrayBuffer): MeshData {
   checkPreviewSize(data.byteLength)
-  const original = format === 'stl' ? stlPositions(data) : objPositions(data)
+  const threeMf = format === '3mf' ? parseThreeMf(data) : undefined
+  const original = threeMf?.positions ?? (format === 'stl' ? stlPositions(data) : objPositions(data))
   if (original.length === 0 || original.length % 9 !== 0) throw new Error('This file has no complete triangle mesh.')
   const triangles = original.length / 9
   checkTriangleLimit(triangles)
@@ -145,5 +147,8 @@ export function parseMesh(format: MeshFormat, data: ArrayBuffer): MeshData {
     positions[i] = (2 * (original[i] - min[axis]) - dimensions[axis]) / scale
   }
   if (!hasSurface(positions)) throw new Error('The mesh contains no triangles with a surface.')
-  return { positions, dimensions, radius: Math.hypot(...dimensions) / scale, triangles }
+  return {
+    positions, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
+    unit: threeMf ? 'mm' : null, threeMf: threeMf?.info,
+  }
 }

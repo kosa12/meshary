@@ -33,7 +33,7 @@ self.onmessage = async (event: MessageEvent<MeshRequest>) => {
     const data = await download(event.data)
     reply({ type: 'parsing' })
     const mesh = parseMesh(event.data.format, data)
-    reply({ type: 'ready', mesh }, [mesh.positions.buffer])
+    reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : [])])
   } catch (failure) {
     reply({ type: 'failed', message: failure instanceof Error ? failure.message : 'The mesh could not be loaded.' })
   }

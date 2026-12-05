@@ -11,10 +11,21 @@ type LibraryModel = {
   license: string | null
   updatedAt: number
   draftId: string | null
+  thumbnailUpdatedAt: number | null
 }
 
 type ModelPage = { items: LibraryModel[]; hasMore: boolean }
 type Editor = { model?: LibraryModel }
+
+function ModelThumbnail({ model }: { model: LibraryModel }) {
+  const [failedVersion, setFailedVersion] = useState<number | null>(null)
+  const version = model.thumbnailUpdatedAt
+  if (version === null || version === failedVersion) {
+    return <span className="model-thumbnail placeholder">No thumbnail</span>
+  }
+  return <img className="model-thumbnail" alt="" width={96} height={96} loading="lazy"
+    src={`${api}/models/${model.id}/thumbnail?v=${version}`} onError={() => setFailedVersion(version)} />
+}
 
 export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise<void> }) {
   const [results, setResults] = useState<ModelPage | null>(null)
@@ -123,7 +134,10 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
       {!loading && results?.items.length === 0 && <p>Your library is empty.</p>}
       {results?.items.map((item) => (
         <article className="model" key={item.id}>
-          <h3>{item.title}</h3>
+          <div className="model-heading">
+            <ModelThumbnail model={item} />
+            <h3>{item.title}</h3>
+          </div>
           {item.draftId && <p>Draft</p>}
           {item.description && <p className="model-description">{item.description}</p>}
           {item.author && <p>Author: {item.author}</p>}
@@ -137,7 +151,11 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
             <button type="button" disabled={busy || loading || editor !== null || openFiles !== null} onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>Delete</button>
           </div>
           {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId}
-            refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }} />}
+            refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }}
+            thumbnailSaved={(version) => setResults((current) => current && {
+              ...current,
+              items: current.items.map((model) => model.id === item.id ? { ...model, thumbnailUpdatedAt: version } : model),
+            })} />}
         </article>
       ))}
       {(page > 0 || results?.hasMore) && (

@@ -71,9 +71,10 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(() => parseMesh('obj', encode(quad + 'f 1 2 3 4\n'.repeat(MAX_TRIANGLES / 2 + 1)))).toThrow('250,000')
   })
 
-  test('offers previews only for STL and OBJ extensions', () => {
+  test('offers previews only for STL, OBJ and 3MF extensions', () => {
     expect(meshFormat('parts/Part.STL')).toBe('stl')
     expect(meshFormat('part.obj')).toBe('obj')
+    expect(meshFormat('Project.3MF')).toBe('3mf')
     expect(meshFormat('part.step')).toBeUndefined()
     expect(meshFormat('obj')).toBeUndefined()
   })

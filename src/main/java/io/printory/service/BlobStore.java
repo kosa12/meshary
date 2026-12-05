@@ -18,7 +18,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -40,6 +39,8 @@ import static io.printory.repository.BlobRepository.MISSING;
 import static io.printory.repository.BlobRepository.READY;
 import static io.printory.repository.BlobRepository.RECEIVING;
 import static io.printory.repository.BlobRepository.STAGING;
+import static io.printory.service.ManagedStorage.attributes;
+import static io.printory.service.ManagedStorage.requireDirectory;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
@@ -305,28 +306,6 @@ public class BlobStore implements InitializingBean, HealthIndicator {
             throw new IllegalStateException("Stored blob hash is invalid");
         }
         return ownerDirectory(row.owner()).resolve(row.sha256());
-    }
-
-    private static void requireDirectory(Path path, boolean create) throws IOException {
-        if (create) {
-            try {
-                Files.createDirectory(path);
-            } catch (FileAlreadyExistsException ignored) {
-                // Validate an existing path without following a symbolic link.
-            }
-        }
-        var attributes = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
-        if (!attributes.isDirectory()) {
-            throw new IOException("A managed storage directory is invalid");
-        }
-    }
-
-    private static BasicFileAttributes attributes(Path path) throws IOException {
-        try {
-            return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
-        } catch (NoSuchFileException missing) {
-            return null;
-        }
     }
 
     private static boolean hasExpectedSize(Path path, long size) throws IOException {

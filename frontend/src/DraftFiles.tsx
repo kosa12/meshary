@@ -6,7 +6,15 @@ import { PreviewBoundary } from './viewer/PreviewBoundary'
 const MeshViewer = lazy(() => import('./viewer/MeshViewer'))
 
 const fileKinds = { MESH: 'Mesh', CAD: 'CAD', PROJECT: 'Slicer project', DOCUMENT: 'Document', IMAGE: 'Image' }
-type DraftFile = { id: string; path: string; sizeBytes: number; kind: keyof typeof fileKinds }
+type DraftFile = {
+  id: string
+  path: string
+  sizeBytes: number
+  kind: keyof typeof fileKinds
+  createdAt: number
+  format: string
+  sha256: string
+}
 type PendingFile = { id: string; file: File; path: string }
 type UploadItem = PendingFile & {
   status: 'waiting' | 'sending' | 'complete' | 'failed' | 'cancelled'
@@ -50,11 +58,12 @@ async function upload(base: string, item: PendingFile, signal: AbortSignal, prog
   })
 }
 
-export function DraftFiles({ modelId, draftId, close, refreshSession }: {
+export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved }: {
   modelId: string
   draftId: string
   close: () => void
   refreshSession: () => Promise<void>
+  thumbnailSaved: (version: number) => void
 }) {
   const base = `${api}/models/${modelId}/drafts/${draftId}/files`
   const [files, setFiles] = useState<DraftFile[] | null>(null)
@@ -63,6 +72,8 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
+  const [thumbnailBusy, setThumbnailBusy] = useState(false)
+  const [thumbnailFeedback, setThumbnailFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
 
   async function load(signal?: AbortSignal) {
@@ -127,6 +138,31 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
     })))
   }
 
+  async function saveThumbnail(image: Blob) {
+    if (image.size > 1024 * 1024) {
+      setThumbnailFeedback({ message: 'The thumbnail exceeds the 1 MiB size limit.', error: true })
+      return
+    }
+    setThumbnailBusy(true)
+    setThumbnailFeedback(null)
+    try {
+      const headers = await csrfHeader()
+      const response = await fetch(`${api}/models/${modelId}/thumbnail`, {
+        method: 'PUT', headers: { ...headers, 'Content-Type': 'image/png' }, body: image,
+      })
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      const { updatedAt } = await response.json() as { updatedAt: number }
+      thumbnailSaved(updatedAt)
+      setThumbnailFeedback({ message: 'Thumbnail saved.', error: false })
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : 'Could not save the thumbnail.'
+      setThumbnailFeedback({ message, error: true })
+    } finally {
+      setThumbnailBusy(false)
+    }
+  }
+
   return (
     <section aria-label="Draft files" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
       event.preventDefault()
@@ -176,13 +212,23 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
       {!loading && files?.length === 0 && <p>No files in this draft.</p>}
       {files && files.length > 0 && <ul aria-label="Stored files">
         {files.map((file) => {
-          const format = file.kind === 'MESH' ? meshFormat(file.path) : undefined
+          const format = meshFormat(file.path)
           return (
             <li key={file.id}>
               <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>{' '}
               <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>{' '}
               {format && <button type="button" aria-label={`Preview ${file.path}`}
                 onClick={() => setPreview({ ...file, format })}>Preview</button>}
+              <details>
+                <summary>File details</summary>
+                <dl className="file-details">
+                  <dt>Format</dt><dd>{file.format.toUpperCase()}</dd>
+                  <dt>Uploaded</dt><dd><time dateTime={new Date(file.createdAt).toISOString()}>
+                    {new Date(file.createdAt).toLocaleString()}
+                  </time></dd>
+                  <dt>SHA-256</dt><dd><code>{file.sha256}</code></dd>
+                </dl>
+              </details>
             </li>
           )
         })}
@@ -192,11 +238,21 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
         <button type="button" onClick={() => setPreview(null)}>Close preview</button>
         <PreviewBoundary key={preview.id}>
           <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
-            <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format} />
+            <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format}
+              onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy} />
           </Suspense>
         </PreviewBoundary>
       </section>}
-      <button type="button" disabled={running} onClick={close}>Close files</button>
+      <p><label>Choose thumbnail PNG (up to 512 × 512 pixels)
+        <input type="file" accept="image/png,.png" disabled={thumbnailBusy} onChange={(event) => {
+          const image = event.currentTarget.files?.[0]
+          if (image) void saveThumbnail(image)
+          event.currentTarget.value = ''
+        }} />
+      </label></p>
+      {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
+      {thumbnailFeedback && <p role={thumbnailFeedback.error ? 'alert' : 'status'}>{thumbnailFeedback.message}</p>}
+      <button type="button" disabled={running || thumbnailBusy} onClick={close}>Close files</button>
     </section>
   )
 }

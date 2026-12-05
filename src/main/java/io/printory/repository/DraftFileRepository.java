@@ -5,13 +5,14 @@ import io.printory.exception.DraftNotFoundException;
 import io.printory.model.DraftFile;
 import io.printory.model.UploadPath;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
-import org.jooq.Record6;
+import org.jooq.Record7;
 import org.jooq.Records;
 import org.jooq.SelectConditionStep;
 import org.springframework.stereotype.Repository;
@@ -80,11 +81,11 @@ public class DraftFileRepository {
                 .where(editable(owner, model, draft)));
     }
 
-    private static SelectConditionStep<Record6<String, String, String, Long, Long, String>>
+    private static SelectConditionStep<Record7<String, String, String, Long, Long, String, String>>
             files(DSLContext sql, UUID owner, UUID model, UUID draft) {
 
         return sql.select(REVISION_FILES.ID, REVISION_FILES.RELATIVE_PATH, REVISION_FILES.KIND, BLOBS.SIZE_BYTES,
-                        REVISION_FILES.CREATED_AT, BLOBS.ID)
+                        REVISION_FILES.CREATED_AT, BLOBS.ID, BLOBS.SHA256)
                 .from(REVISION_FILES).join(REVISIONS).on(REVISION_FILES.REVISION_ID.eq(REVISIONS.ID))
                 .join(MODELS).on(REVISION_FILES.MODEL_ID.eq(MODELS.ID))
                 .join(BLOBS).on(REVISION_FILES.BLOB_ID.eq(BLOBS.ID).and(REVISION_FILES.OWNER_ID.eq(BLOBS.OWNER_ID)))
@@ -96,8 +97,9 @@ public class DraftFileRepository {
                 .fetchOptional(Records.mapping(DraftFileRepository::entry));
     }
 
-    private static Entry entry(String id, String path, String kind, long size, long createdAt, String blobId) {
-        return new Entry(new DraftFile(UUID.fromString(id), path, kind, size, createdAt), UUID.fromString(blobId));
+    private static Entry entry(String id, String path, String kind, long size, long createdAt, String blobId, String sha256) {
+        var format = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        return new Entry(new DraftFile(UUID.fromString(id), path, kind, size, createdAt, format, sha256), UUID.fromString(blobId));
     }
 
     public record Entry(DraftFile file, UUID blobId) {}

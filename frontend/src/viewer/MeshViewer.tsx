@@ -1,15 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three'
-import { checkPreviewSize, type MeshData, type MeshReply, type MeshRequest } from './meshPreview'
+import { checkPreviewSize, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
 
 type ViewRequest = { reset: boolean }
 type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean }
 type LoadState = { status: string } | { mesh: MeshData } | { error: string }
+type SaveThumbnail = (image: Blob) => Promise<void>
 
-function MeshScene({ mesh, options, view }: { mesh: MeshData; options: DisplayOptions; view: ViewRequest }) {
-  const { camera, gl } = useThree()
+function MeshScene({ mesh, options, view, capture }: {
+  mesh: MeshData
+  options: DisplayOptions
+  view: ViewRequest
+  capture: RefObject<(() => Promise<Blob>) | null>
+}) {
+  const { camera, gl, scene } = useThree()
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const geometry = useMemo(() => {
     const shape = new BufferGeometry()
@@ -19,6 +25,27 @@ function MeshScene({ mesh, options, view }: { mesh: MeshData; options: DisplayOp
   }, [mesh])
 
   useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => {
+    capture.current = () => {
+      const thumbnail = document.createElement('canvas')
+      thumbnail.width = thumbnail.height = 512
+      const context = thumbnail.getContext('2d')
+      const source = gl.domElement
+      if (!context || !source.width || !source.height) return Promise.reject(new Error('The preview is not ready to capture.'))
+      // Capture immediately after rendering, while the WebGL drawing buffer is valid.
+      gl.render(scene, camera)
+      const scale = 512 / Math.max(source.width, source.height)
+      const width = source.width * scale
+      const height = source.height * scale
+      context.fillStyle = '#182630'
+      context.fillRect(0, 0, 512, 512)
+      context.drawImage(source, (512 - width) / 2, (512 - height) / 2, width, height)
+      return new Promise<Blob>((resolve, reject) => thumbnail.toBlob(
+        (image) => image ? resolve(image) : reject(new Error('Could not generate the thumbnail.')), 'image/png',
+      ))
+    }
+    return () => { capture.current = null }
+  }, [camera, capture, gl, scene])
   useEffect(() => {
     const orbit = controls.current
     orbit?.listenToKeyEvents(gl.domElement)
@@ -63,12 +90,19 @@ function canRenderMesh() {
   }
 }
 
-function MeshViewport({ mesh }: { mesh: MeshData }) {
+function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
+  mesh: MeshData
+  onThumbnail: SaveThumbnail
+  thumbnailBusy: boolean
+}) {
   const [webgl] = useState(canRenderMesh)
   const [view, setView] = useState<ViewRequest>({ reset: true })
   const [options, setOptions] = useState<DisplayOptions>({ color: '#67aab7', wireframe: false, grid: true, axes: true })
   const [fullscreenError, setFullscreenError] = useState('')
+  const [captureError, setCaptureError] = useState('')
+  const [capturing, setCapturing] = useState(false)
   const viewport = useRef<HTMLDivElement>(null)
+  const capture = useRef<(() => Promise<Blob>) | null>(null)
 
   async function toggleFullscreen() {
     setFullscreenError('')
@@ -80,12 +114,26 @@ function MeshViewport({ mesh }: { mesh: MeshData }) {
     }
   }
 
+  async function saveView() {
+    setCaptureError('')
+    setCapturing(true)
+    try {
+      if (!capture.current) throw new Error('The preview is not ready to capture.')
+      await onThumbnail(await capture.current())
+    } catch (failure) {
+      setCaptureError(failure instanceof Error ? failure.message : 'Could not generate the thumbnail.')
+    } finally {
+      setCapturing(false)
+    }
+  }
+
   if (!webgl) return <p role="status">WebGL 2 is unavailable. You can still inspect the measurements or download the original.</p>
   return (
     <div ref={viewport} className="mesh-viewport">
       <div className="mesh-toolbar">
         <button type="button" onClick={() => setView({ reset: false })}>Fit view</button>
         <button type="button" onClick={() => setView({ reset: true })}>Reset view</button>
+        <button type="button" disabled={capturing || thumbnailBusy} onClick={() => void saveView()}>Use view as thumbnail</button>
         {document.fullscreenEnabled && <button type="button" onClick={() => void toggleFullscreen()}>Toggle fullscreen</button>}
         <label><input type="checkbox" checked={options.wireframe}
           onChange={(event) => setOptions({ ...options, wireframe: event.target.checked })} /> Wireframe</label>
@@ -97,6 +145,7 @@ function MeshViewport({ mesh }: { mesh: MeshData }) {
           onChange={(event) => setOptions({ ...options, color: event.target.value })} /></label>
       </div>
       {fullscreenError && <p role="alert">{fullscreenError}</p>}
+      {captureError && <p role="alert">{captureError}</p>}
       <p className="mesh-help">Drag to orbit, right-drag or use arrow keys to pan, and scroll to zoom.</p>
       <div className="mesh-canvas">
         <Canvas frameloop="demand" dpr={[1, 2]}
@@ -105,7 +154,7 @@ function MeshViewport({ mesh }: { mesh: MeshData }) {
             gl.domElement.tabIndex = 0
             gl.domElement.setAttribute('aria-label', '3D model viewport')
           }}>
-          <MeshScene mesh={mesh} options={options} view={view} />
+          <MeshScene mesh={mesh} options={options} view={view} capture={capture} />
         </Canvas>
       </div>
     </div>
@@ -116,7 +165,32 @@ function dimension(value: number) {
   return value.toLocaleString(undefined, { maximumSignificantDigits: 5 })
 }
 
-export default function MeshViewer({ url, sizeBytes, format }: MeshRequest) {
+function ThreeMfDetails({ info, onThumbnail, thumbnailBusy }: {
+  info: ThreeMfInfo
+  onThumbnail: SaveThumbnail
+  thumbnailBusy: boolean
+}) {
+  const rows: [string, string | number | null][] = [
+    ['Printable objects', info.objects], ['Title', info.title], ['Designer', info.designer],
+    ['License', info.license], ['Created with', info.application],
+    ['Print time, filament and printer profile', null],
+  ]
+  return (
+    <>
+      <dl className="mesh-measurements">
+        {rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></Fragment>)}
+      </dl>
+      <p>3MF previews show geometry only. Colors, materials, textures, modifiers and slicer settings are not interpreted.</p>
+      {info.thumbnail && <button type="button" disabled={thumbnailBusy}
+        onClick={() => void onThumbnail(new Blob([info.thumbnail!], { type: 'image/png' }))}>Use embedded thumbnail</button>}
+    </>
+  )
+}
+
+export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbnailBusy }: MeshRequest & {
+  onThumbnail: SaveThumbnail
+  thumbnailBusy: boolean
+}) {
   const [state, setState] = useState<LoadState>({ status: 'Loading mesh…' })
 
   useEffect(() => {
@@ -157,13 +231,14 @@ export default function MeshViewer({ url, sizeBytes, format }: MeshRequest) {
   const { mesh } = state
   return (
     <>
-      <MeshViewport mesh={mesh} />
+      <MeshViewport mesh={mesh} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />
       <dl className="mesh-measurements">
-        <dt>Dimensions (X × Y × Z)</dt><dd>{mesh.dimensions.map(dimension).join(' × ')} file units</dd>
+        <dt>Dimensions (X × Y × Z)</dt><dd>{mesh.dimensions.map(dimension).join(' × ')} {mesh.unit ?? 'file units'}</dd>
         <dt>Triangles</dt><dd>{mesh.triangles.toLocaleString()}</dd>
         <dt>Triangle vertices</dt><dd>{(mesh.positions.length / 3).toLocaleString()}</dd>
       </dl>
       {format === 'stl' && <p>STL does not encode a physical unit.</p>}
+      {mesh.threeMf && <ThreeMfDetails info={mesh.threeMf} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />}
     </>
   )
 }

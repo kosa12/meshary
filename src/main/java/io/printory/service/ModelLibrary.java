@@ -9,7 +9,6 @@ import io.printory.model.ModelPage;
 import io.printory.repository.ModelRepository;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
@@ -20,17 +19,19 @@ import org.springframework.stereotype.Service;
 public class ModelLibrary {
 
     private final ModelRepository models;
+    private final ModelThumbnails thumbnails;
 
     public ModelPage list(UUID owner, int page, int size) {
         if (page < 0 || size < 1 || size > 50) {
             throw new InvalidPageException();
         }
         var entries = models.list(owner, (long) page * size, size + 1);
-        return new ModelPage(List.copyOf(entries.subList(0, Math.min(entries.size(), size))), entries.size() > size);
+        var cards = entries.stream().limit(size).map(model -> withThumbnail(owner, model)).toList();
+        return new ModelPage(cards, entries.size() > size);
     }
 
     public LibraryModel get(UUID owner, UUID id) {
-        return models.find(owner, id).orElseThrow(ModelNotFoundException::new);
+        return withThumbnail(owner, models.find(owner, id).orElseThrow(ModelNotFoundException::new));
     }
 
     public LibraryModel create(UUID owner, ModelMetadata input) {
@@ -38,13 +39,19 @@ public class ModelLibrary {
     }
 
     public LibraryModel update(UUID owner, UUID id, ModelMetadata input) {
-        return models.update(owner, id, validate(input)).orElseThrow(ModelNotFoundException::new);
+        return withThumbnail(owner, models.update(owner, id, validate(input)).orElseThrow(ModelNotFoundException::new));
     }
 
     public void delete(UUID owner, UUID id) {
         if (!models.delete(owner, id)) {
             throw new ModelNotFoundException();
         }
+        thumbnails.removeForDeletedModel(owner, id);
+    }
+
+    private LibraryModel withThumbnail(UUID owner, LibraryModel model) {
+        var version = thumbnails.updatedAt(owner, model.id());
+        return version == null ? model : model.withThumbnail(version);
     }
 
     static ModelMetadata validate(ModelMetadata input) {

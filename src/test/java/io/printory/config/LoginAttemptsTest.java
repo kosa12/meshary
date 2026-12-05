@@ -32,7 +32,7 @@ class LoginAttemptsTest {
     @Test
     void admitsAtMostTwelveConcurrentRequestsInTheSameWindow() {
         var attempts = new LoginAttempts(() -> 0);
-        long accepted = IntStream.range(0, 64).parallel().filter(request -> attempts.admit("owner")).count();
+        long accepted = IntStream.range(0, 64).parallel().filter(_ -> attempts.admit("owner")).count();
         assertThat(accepted).isEqualTo(12);
     }
 

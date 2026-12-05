@@ -17,6 +17,7 @@ import org.springframework.stereotype.Repository;
 import static io.printory.database.generated.Tables.MODELS;
 import static io.printory.database.generated.Tables.REVISIONS;
 import static org.jooq.impl.DSL.greatest;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
 
 @Repository
@@ -33,6 +34,11 @@ public class ModelRepository {
 
     public Optional<LibraryModel> find(UUID owner, UUID id) {
         return find(database, owner, id);
+    }
+
+    public boolean exists(UUID owner, UUID id) {
+        return database.fetchExists(selectOne().from(MODELS)
+                .where(MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.ID.eq(id.toString()))));
     }
 
     public LibraryModel create(UUID owner, ModelMetadata metadata) {
@@ -86,6 +92,6 @@ public class ModelRepository {
     private static LibraryModel view(String id, String title, String description, String author, String sourceUrl,
             String license, long createdAt, long updatedAt, String draftId) {
         return new LibraryModel(UUID.fromString(id), title, description, author, sourceUrl, license, createdAt, updatedAt,
-                draftId == null ? null : UUID.fromString(draftId));
+                draftId == null ? null : UUID.fromString(draftId), null);
     }
 }

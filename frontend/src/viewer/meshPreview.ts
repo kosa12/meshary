@@ -1,13 +1,23 @@
 export const MAX_PREVIEW_BYTES = 16 * 1024 * 1024
 export const MAX_TRIANGLES = 250_000
 
-export type MeshFormat = 'stl' | 'obj'
+export type MeshFormat = 'stl' | 'obj' | '3mf'
 export type MeshRequest = { url: string; sizeBytes: number; format: MeshFormat }
+export type ThreeMfInfo = {
+  application: string | null
+  title: string | null
+  designer: string | null
+  license: string | null
+  objects: number
+  thumbnail: Uint8Array<ArrayBuffer> | null
+}
 export type MeshData = {
   positions: Float32Array<ArrayBuffer>
   dimensions: [number, number, number]
   radius: number
   triangles: number
+  unit: 'mm' | null
+  threeMf?: ThreeMfInfo
 }
 export type MeshReply =
   | { type: 'parsing' }
@@ -18,7 +28,7 @@ export function meshFormat(name: string): MeshFormat | undefined {
   const dot = name.lastIndexOf('.')
   if (dot === -1) return
   const suffix = name.slice(dot + 1).toLowerCase()
-  return suffix === 'stl' || suffix === 'obj' ? suffix : undefined
+  return suffix === 'stl' || suffix === 'obj' || suffix === '3mf' ? suffix : undefined
 }
 
 export function checkPreviewSize(sizeBytes: number) {
