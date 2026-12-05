@@ -67,7 +67,7 @@ class LoginTest extends HttpIntegrationTest {
                 database.execute("ALTER TABLE unavailable_accounts RENAME TO accounts");
             }
 
-            for (int attempt = 0; attempt < 7; attempt++) {
+            for (int attempt = 0; attempt < 8; attempt++) {
                 assertProblem(send(browser, post(LOGIN, nextToken, WRONG_CREDENTIALS)), 401, "invalid_credentials");
             }
             var limited = send(browser, post(LOGIN, nextToken, CREDENTIALS));

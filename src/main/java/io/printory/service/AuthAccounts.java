@@ -1,5 +1,7 @@
 package io.printory.service;
 
+import io.printory.model.AccountPrincipal;
+import io.printory.model.AccountRole;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
@@ -7,7 +9,7 @@ import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
-import org.springframework.security.core.userdetails.User;
+import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -35,19 +37,25 @@ public class AuthAccounts implements UserDetailsService {
 
     public boolean createFirstAdministrator(String username, String password) {
         return database.insertInto(ACCOUNTS, ACCOUNTS.ID, ACCOUNTS.USERNAME, ACCOUNTS.PASSWORD_HASH, ACCOUNTS.ROLE)
-                .select(database.select(val(UUID.randomUUID().toString()), val(normalize(username)),
-                                val(passwords.encode(password)), val("ADMIN"))
+                .select(database.select(val(UUID.randomUUID().toString()), val(normalizeUsername(username)),
+                                val(passwords.encode(password)), val(AccountRole.ADMIN.name()))
                         .where(notExists(selectOne().from(ACCOUNTS))))
                 .execute() == 1;
     }
 
     @Override
-    public UserDetails loadUserByUsername(String username) {
-        return database.select(ACCOUNTS.USERNAME, ACCOUNTS.PASSWORD_HASH, ACCOUNTS.ROLE, ACCOUNTS.ENABLED)
-                .from(ACCOUNTS).where(ACCOUNTS.USERNAME.eq(normalize(username)))
-                .fetchOptional().map(account -> User.withUsername(account.value1()).password(account.value2())
-                        .roles(account.value3()).disabled(account.value4() != 1).build())
+    public UserDetails loadUserByUsername(@NonNull String username) {
+        return database.select(ACCOUNTS.ID, ACCOUNTS.USERNAME, ACCOUNTS.PASSWORD_HASH, ACCOUNTS.ROLE,
+                        ACCOUNTS.ENABLED, ACCOUNTS.AUTH_GENERATION)
+                .from(ACCOUNTS).where(ACCOUNTS.USERNAME.eq(normalizeUsername(username)))
+                .fetchOptional().map(account -> new AccountPrincipal(UUID.fromString(account.value1()), account.value2(),
+                        account.value3(), AccountRole.valueOf(account.value4()), account.value5() == 1, account.value6()))
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
+    }
+
+    public boolean sessionIsCurrent(AccountPrincipal principal) {
+        return database.fetchExists(selectOne().from(ACCOUNTS).where(ACCOUNTS.ID.eq(principal.getId().toString())
+                .and(ACCOUNTS.ENABLED.eq(1)).and(ACCOUNTS.AUTH_GENERATION.eq(principal.getAuthGeneration()))));
     }
 
     public static boolean validUsername(String username) {
@@ -64,7 +72,7 @@ public class AuthAccounts implements UserDetailsService {
         return validLoginPassword(password) && password.codePointCount(0, password.length()) >= 12;
     }
 
-    private static String normalize(String username) {
+    public static String normalizeUsername(String username) {
         return username.trim().toLowerCase(Locale.ROOT);
     }
 }

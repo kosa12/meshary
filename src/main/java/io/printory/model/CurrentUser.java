@@ -1,3 +1,5 @@
 package io.printory.model;
 
-public record CurrentUser(String username) {}
+import java.util.UUID;
+
+public record CurrentUser(UUID id, String username, AccountRole role) {}

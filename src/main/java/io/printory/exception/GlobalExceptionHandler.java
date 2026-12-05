@@ -3,6 +3,7 @@ package io.printory.exception;
 import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -35,8 +36,9 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception failure, @Nullable Object body,
-            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(@NonNull Exception failure, @Nullable Object body,
+                                                                       @NonNull HttpHeaders headers, HttpStatusCode status,
+                                                                       @NonNull WebRequest request) {
         var problem = status.is5xxServerError()
                 ? handleUnexpected(failure)
                 : handle(new RequestRejectedException(status));

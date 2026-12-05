@@ -23,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -37,7 +38,7 @@ class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http,
+    SecurityFilterChain security(HttpSecurity http, AuthAccounts accounts,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
         var loginMatcher = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN);
         var attempts = new LoginAttempts(System::nanoTime);
@@ -49,6 +50,7 @@ class SecurityConfiguration {
                                 "/api/v1/setup", "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/setup", LOGIN).permitAll()
                         .requestMatchers("/actuator/**").denyAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, failure) ->
@@ -63,6 +65,7 @@ class SecurityConfiguration {
                                         ? new UnexpectedServerException(failure) : new InvalidCredentialsException())))
                 .logout(logout -> logout.logoutUrl("/api/v1/auth/logout").deleteCookies("JSESSIONID")
                         .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
+                .addFilterAfter(new SessionAccountFilter(accounts, errors), CsrfFilter.class)
                 .addFilterBefore((request, response, chain) -> {
                     var httpRequest = (HttpServletRequest) request;
                     var httpResponse = (HttpServletResponse) response;
@@ -72,7 +75,7 @@ class SecurityConfiguration {
                             errors.resolveException(httpRequest, httpResponse, null, new InvalidCredentialsException());
                             return;
                         }
-                        if (!attempts.admit()) {
+                        if (!attempts.admit(AuthAccounts.normalizeUsername(request.getParameter("username")))) {
                             httpResponse.setHeader("Retry-After", Long.toString(LoginAttempts.WINDOW.toSeconds()));
                             errors.resolveException(httpRequest, httpResponse, null, new TooManyRequestsException());
                             return;

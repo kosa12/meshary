@@ -1,22 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AccountSettings } from './AccountSettings'
+import { ModelLibrary } from './ModelLibrary'
+import { api, write, type CurrentUser } from './authApi'
 import './style.css'
 
 type Screen = 'loading' | 'setup' | 'login' | 'signed-in' | 'offline'
 
-const api = '/api/v1'
-
-async function post(path: string, fields?: FormData) {
-  const csrf = await fetch(`${api}/auth/csrf`)
-  if (!csrf.ok) throw new Error('Could not start a secure request.')
-  const { headerName, token } = await csrf.json() as { headerName: string; token: string }
-  const body = fields ? new URLSearchParams(Array.from(fields, ([name, value]) => [name, String(value)])) : undefined
-  return fetch(`${api}${path}`, { method: 'POST', headers: { [headerName]: token }, body })
-}
-
 function AuthApp() {
   const [screen, setScreen] = useState<Screen>('loading')
-  const [username, setUsername] = useState('')
+  const [user, setUser] = useState<CurrentUser | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -24,8 +17,7 @@ function AuthApp() {
     try {
       const current = await fetch(`${api}/me`)
       if (current.ok) {
-        const user = await current.json() as { username: string }
-        setUsername(user.username)
+        setUser(await current.json() as CurrentUser)
         setScreen('signed-in')
         return
       }
@@ -33,7 +25,7 @@ function AuthApp() {
       const setup = await fetch(`${api}/setup`)
       if (!setup.ok) throw new Error()
       const { required } = await setup.json() as { required: boolean }
-      setUsername('')
+      setUser(null)
       setScreen(required ? 'setup' : 'login')
     } catch {
       setScreen('offline')
@@ -48,7 +40,7 @@ function AuthApp() {
     setBusy(true)
     const form = event.currentTarget
     try {
-      const response = await post(screen === 'setup' ? '/setup' : '/auth/login', new FormData(form))
+      const response = await write('POST', screen === 'setup' ? '/setup' : '/auth/login', new FormData(form))
       if (response.ok || response.status === 409) {
         form.reset()
         await refresh()
@@ -72,7 +64,7 @@ function AuthApp() {
     setBusy(true)
     setError('')
     try {
-      const response = await post('/auth/logout')
+      const response = await write('POST', '/auth/logout')
       if (!response.ok) throw new Error()
       await refresh()
     } catch {
@@ -101,7 +93,14 @@ function AuthApp() {
           <button type="submit" disabled={busy}>{setup ? 'Create account' : 'Sign in'}</button>
         </form>
       )}
-      {screen === 'signed-in' && <><p>Signed in as <strong>{username}</strong>.</p><button onClick={signOut} disabled={busy}>Sign out</button></>}
+      {screen === 'signed-in' && user && (
+        <>
+          <p>Signed in as <strong>{user.username}</strong>.</p>
+          <button onClick={signOut} disabled={busy}>Sign out</button>
+          <ModelLibrary refreshSession={refresh} />
+          <AccountSettings user={user} refreshSession={refresh} />
+        </>
+      )}
       {error && <p role="alert">{error}</p>}
     </main>
   )

@@ -2,15 +2,16 @@ package io.printory.controller;
 
 import io.printory.exception.InvalidAccountDetailsException;
 import io.printory.exception.SetupClosedException;
+import io.printory.model.AccountPrincipal;
 import io.printory.model.CsrfResponse;
 import io.printory.model.CurrentUser;
 import io.printory.model.SetupStatus;
 import io.printory.service.AuthAccounts;
-import java.security.Principal;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -52,8 +53,8 @@ class AuthController {
     }
 
     @GetMapping("/me")
-    CurrentUser me(Principal principal) {
-        return new CurrentUser(principal.getName());
+    CurrentUser me(@AuthenticationPrincipal AccountPrincipal principal) {
+        return new CurrentUser(principal.getId(), principal.getUsername(), principal.getRole());
     }
 
 }

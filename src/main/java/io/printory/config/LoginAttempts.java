@@ -6,25 +6,31 @@ import java.util.function.LongSupplier;
 
 import lombok.RequiredArgsConstructor;
 
-// shortcut: the only account shares one login limit; key by account when account management lands.
 @RequiredArgsConstructor
 final class LoginAttempts {
 
     static final Duration WINDOW = Duration.ofMinutes(1);
-    private static final int LIMIT = 12;
+    private static final int ACCOUNT_LIMIT = 12;
+    private static final int GLOBAL_LIMIT = 120;
 
     private final LongSupplier nanoTime;
-    private final ArrayDeque<Long> attempts = new ArrayDeque<>();
+    private final ArrayDeque<Attempt> attempts = new ArrayDeque<>();
 
-    synchronized boolean admit() {
+    synchronized boolean admit(String username) {
         long now = nanoTime.getAsLong();
-        while (!attempts.isEmpty() && now - attempts.getFirst() >= WINDOW.toNanos()) {
+        while (!attempts.isEmpty() && now - attempts.getFirst().time() >= WINDOW.toNanos()) {
             attempts.removeFirst();
         }
-        if (attempts.size() >= LIMIT) {
+        if (attempts.size() >= GLOBAL_LIMIT) {
             return false;
         }
-        attempts.addLast(now);
+        long accountAttempts = attempts.stream().filter(attempt -> attempt.username().equals(username)).count();
+        if (accountAttempts >= ACCOUNT_LIMIT) {
+            return false;
+        }
+        attempts.addLast(new Attempt(username, now));
         return true;
     }
+
+    private record Attempt(String username, long time) {}
 }

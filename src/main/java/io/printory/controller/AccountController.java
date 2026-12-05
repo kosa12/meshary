@@ -1,0 +1,58 @@
+package io.printory.controller;
+
+import io.printory.model.AccountPrincipal;
+import io.printory.model.AccountRole;
+import io.printory.model.AccountSummary;
+import io.printory.service.AccountManagement;
+import java.util.List;
+import java.util.UUID;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+class AccountController {
+
+    private final AccountManagement accounts;
+
+    @GetMapping("/admin/accounts")
+    List<AccountSummary> list() {
+        return accounts.list();
+    }
+
+    @PostMapping(path = "/admin/accounts", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    AccountSummary create(@RequestParam String username, @RequestParam String password, @RequestParam AccountRole role) {
+        return accounts.create(username, password, role);
+    }
+
+    @PostMapping(path = "/admin/accounts/{id}/enabled", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setEnabled(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id, @RequestParam boolean enabled) {
+        accounts.setEnabled(actor, id, enabled);
+    }
+
+    @PostMapping(path = "/admin/accounts/{id}/password", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void resetPassword(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id, @RequestParam String password) {
+        accounts.resetPassword(actor, id, password);
+    }
+
+    @PostMapping(path = "/me/password", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void changePassword(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam String currentPassword,
+            @RequestParam String newPassword) {
+        accounts.changePassword(principal, currentPassword, newPassword);
+    }
+}

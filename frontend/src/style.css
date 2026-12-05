@@ -16,22 +16,46 @@ form {
   gap: 0.75rem;
 }
 
-label, input {
+label, input, textarea {
   display: block;
 }
 
-input, button {
+input, button, select, textarea {
   padding: 0.5rem;
   font: inherit;
 }
 
-input {
+input, textarea {
   box-sizing: border-box;
   width: 100%;
 }
 
 form button {
   justify-self: start;
+}
+
+section, .account, .model, .model-actions {
+  margin-top: 1.5rem;
+}
+
+details form {
+  margin: 0.75rem 0;
+}
+
+.account, .model {
+  padding-top: 0.5rem;
+  border-top: 1px solid #d5dad4;
+}
+
+.model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.model-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 [role="alert"] {
