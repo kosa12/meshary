@@ -1,0 +1,6 @@
+printory:
+  data-dir: ${PRINTORY_DATA_DIR:/data}
+
+spring:
+  jooq:
+    sql-dialect: SQLITE
