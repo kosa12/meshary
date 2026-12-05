@@ -175,7 +175,20 @@ class ModelThumbnailTest extends HttpIntegrationTest {
         }
     }
 
-    private Socket stallUpload(HttpClient owner, String path, String token) throws IOException {
+    /** Returns once the server is blocked reading the body, so the upload slot is known to be held. */
+    private Socket stallUpload(HttpClient owner, String path, String token) throws Exception {
+        for (int attempt = 0; attempt < 40; attempt++) {
+            var socket = openStalledUpload(owner, path, token);
+            Thread.sleep(100);
+            if (socket.getInputStream().available() == 0) {
+                return socket;
+            }
+            socket.close();
+        }
+        throw new AssertionError("The server never held an upload slot");
+    }
+
+    private Socket openStalledUpload(HttpClient owner, String path, String token) throws IOException {
         var uri = request(path).build().uri();
         var session = ((CookieManager) owner.cookieHandler().orElseThrow()).getCookieStore().getCookies().stream()
                 .filter(cookie -> cookie.getName().equals("JSESSIONID")).findFirst().orElseThrow();

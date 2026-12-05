@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three'
-import { checkPreviewSize, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
+import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
 
 type ViewRequest = { reset: boolean }
 type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean }
@@ -165,33 +165,47 @@ function dimension(value: number) {
   return value.toLocaleString(undefined, { maximumSignificantDigits: 5 })
 }
 
+function duration(seconds: number) {
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
 function ThreeMfDetails({ info, onThumbnail, thumbnailBusy }: {
   info: ThreeMfInfo
   onThumbnail: SaveThumbnail
   thumbnailBusy: boolean
 }) {
+  const slicer = info.slicer
   const rows: [string, string | number | null][] = [
     ['Printable objects', info.objects], ['Title', info.title], ['Designer', info.designer],
     ['License', info.license], ['Created with', info.application],
-    ['Print time, filament and printer profile', null],
+    ['Printer', slicer?.printer ?? null], ['Print profile', slicer?.printProfile ?? null],
+    ['Layer height', slicer?.layerHeight == null ? null : `${slicer.layerHeight} mm`],
+    ['Nozzle', slicer?.nozzle == null ? null : `${slicer.nozzle} mm`],
+    ['Filament types', slicer && slicer.filaments.length > 0 ? slicer.filaments.join(', ') : null],
+    ['Estimated print time', slicer?.printSeconds == null ? null : duration(slicer.printSeconds)],
+    ['Filament weight', slicer?.weightGrams == null ? null : `${slicer.weightGrams.toLocaleString(undefined, { maximumFractionDigits: 1 })} g`],
   ]
   return (
     <>
       <dl className="mesh-measurements">
         {rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></Fragment>)}
       </dl>
-      <p>3MF previews show geometry only. Colors, materials, textures, modifiers and slicer settings are not interpreted.</p>
+      <p>3MF previews show geometry only. Colors, materials, textures, modifiers and print settings are not shown. Printer details and print estimates appear only when a supported slicer saved them.</p>
       {info.thumbnail && <button type="button" disabled={thumbnailBusy}
         onClick={() => void onThumbnail(new Blob([info.thumbnail!], { type: 'image/png' }))}>Use embedded thumbnail</button>}
     </>
   )
 }
 
-export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbnailBusy }: MeshRequest & {
+export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbnailBusy, onExtracted }: MeshRequest & {
   onThumbnail: SaveThumbnail
   thumbnailBusy: boolean
+  onExtracted: (report: ExtractionReport) => void
 }) {
   const [state, setState] = useState<LoadState>({ status: 'Loading mesh…' })
+  const extracted = useRef(onExtracted)
+  extracted.current = onExtracted
 
   useEffect(() => {
     let worker: Worker
@@ -199,7 +213,9 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
       checkPreviewSize(sizeBytes)
       worker = new Worker(new URL('./mesh.worker.ts', import.meta.url), { type: 'module' })
     } catch (failure) {
-      setState({ error: failure instanceof Error ? failure.message : 'The mesh could not be loaded.' })
+      const error = failure instanceof Error ? failure.message : 'The mesh could not be loaded.'
+      setState({ error })
+      extracted.current(extractionReport({ error }))
       return
     }
     let timer: ReturnType<typeof setTimeout>
@@ -207,6 +223,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
       clearTimeout(timer)
       worker.terminate()
       setState(next)
+      if ('mesh' in next || 'error' in next) extracted.current(extractionReport('mesh' in next ? next.mesh : next))
     }
     timer = setTimeout(() => finish({ error: 'The file took too long to download.' }), 60_000)
     worker.onmessage = ({ data }: MessageEvent<MeshReply>) => {

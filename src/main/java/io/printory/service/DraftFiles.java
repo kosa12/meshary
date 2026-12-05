@@ -3,8 +3,11 @@ package io.printory.service;
 import io.printory.exception.DraftFileNotFoundException;
 import io.printory.exception.DraftNotFoundException;
 import io.printory.model.DraftFile;
+import io.printory.model.FileMetadata;
+import io.printory.model.FileMetadataReport;
 import io.printory.model.UploadPath;
 import io.printory.repository.DraftFileRepository;
+import io.printory.repository.FileMetadataRepository;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Optional;
@@ -19,10 +22,26 @@ public class DraftFiles {
 
     private final DraftFileRepository files;
     private final BlobStore blobs;
+    private final FileMetadataRepository metadata;
 
     public List<DraftFile> list(UUID owner, UUID model, UUID draft) {
         requireDraft(owner, model, draft);
-        return files.list(owner, model, draft);
+        var entries = files.list(owner, model, draft);
+        var stored = metadata.find(owner, entries.stream().map(DraftFileRepository.Entry::blobId).distinct().toList());
+        return entries.stream().map(entry -> {
+            var file = entry.file();
+            var parser = FileMetadataReport.parserFor(file.path(), false);
+            return file.withMetadata(parser == null ? null : stored.get(new FileMetadataRepository.Key(entry.blobId(), parser)));
+        }).toList();
+    }
+
+    public FileMetadata saveMetadata(UUID owner, UUID model, UUID draft, UUID id, FileMetadataReport report) {
+        requireDraft(owner, model, draft);
+        var entry = files.find(owner, model, draft, id).orElseThrow(DraftFileNotFoundException::new);
+        var parser = FileMetadataReport.parserFor(entry.file().path());
+        var result = report.validate(parser, System.currentTimeMillis());
+        metadata.save(owner, entry.blobId(), parser, result);
+        return result;
     }
 
     public Optional<DraftFile> findForUpload(UUID owner, UUID model, UUID draft, UUID id) {

@@ -1,6 +1,7 @@
 package io.printory.repository;
 
 import io.printory.exception.ModelNotFoundException;
+import io.printory.model.Ids;
 import io.printory.model.LibraryModel;
 import io.printory.model.ModelMetadata;
 import java.util.List;
@@ -42,7 +43,7 @@ public class ModelRepository {
     }
 
     public LibraryModel create(UUID owner, ModelMetadata metadata) {
-        var id = UUID.randomUUID();
+        var id = Ids.next();
         var now = System.currentTimeMillis();
 
         return database.transactionResult(configuration -> {
@@ -52,7 +53,7 @@ public class ModelRepository {
                     .values(id.toString(), owner.toString(), metadata.title(), metadata.description(), metadata.author(),
                             metadata.sourceUrl(), metadata.license(), now, now).execute();
             sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT)
-                    .values(UUID.randomUUID().toString(), id.toString(), DRAFT, now).execute();
+                    .values(Ids.next().toString(), id.toString(), DRAFT, now).execute();
             return find(sql, owner, id).orElseThrow(ModelNotFoundException::new);
         });
     }

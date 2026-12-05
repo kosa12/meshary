@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { parseMesh } from '../src/viewer/meshGeometry'
 import { MAX_TRIANGLES } from '../src/viewer/meshPreview'
@@ -119,5 +120,54 @@ describe('3MF previews', () => {
   test('limits decompressed model size regardless of compressed size', () => {
     const padding = `<!--${' '.repeat(33 * 1024 * 1024)}-->`
     expect(() => parseMesh('3mf', archive({ '_rels/.rels': rels(), '3D/3dmodel.model': model(padding) }))).toThrow('32 MiB')
+  })
+
+  describe('slicer metadata', () => {
+    const body = '<resources><object id="1">' + cube + '</object></resources><build><item objectid="1"/></build>'
+    const withConfig = (files: Record<string, string | Uint8Array>) =>
+      archive({ '_rels/.rels': rels(), '3D/3dmodel.model': model(body), ...files })
+    const settings = JSON.stringify({
+      printer_settings_id: 'Bambu Lab A1 0.4 nozzle', print_settings_id: '0.20mm Standard', layer_height: '0.2',
+      nozzle_diameter: ['0.4', '0.4'], filament_type: ['PLA', 'PETG', 'PLA', ''],
+    })
+    const sliced = `<config><header><header_item key="X" value="1"/></header>
+      <plate><metadata key="prediction" value="4373"/><metadata key="weight" value="32.55"/>
+      <filament id="1" type="PLA" used_g="32.55"/></plate></config>`
+
+    test('reads printer, profile, filament and slice estimates', () => {
+      const info = parseMesh('3mf', withConfig({
+        'Metadata/project_settings.config': settings, 'Metadata/slice_info.config': sliced,
+      })).threeMf!.slicer
+      expect(info).toEqual({
+        printer: 'Bambu Lab A1 0.4 nozzle', printProfile: '0.20mm Standard', layerHeight: 0.2, nozzle: '0.4',
+        filaments: ['PLA', 'PETG'], printSeconds: 4373, weightGrams: 32.55,
+      })
+    })
+
+    test('leaves everything unavailable without configuration or with unusable configuration', () => {
+      expect(parseMesh('3mf', withConfig({})).threeMf!.slicer).toBeNull()
+      const broken = parseMesh('3mf', withConfig({
+        'Metadata/project_settings.config': '{not json', 'Metadata/slice_info.config': '<config><plate><metadata key="prediction" value="-5"/>',
+      }))
+      expect(broken.threeMf!.slicer).toBeNull()
+      const nonObject = parseMesh('3mf', withConfig({ 'Metadata/project_settings.config': '["a"]' }))
+      expect(nonObject.threeMf!.slicer).toBeNull()
+    })
+
+    test('ignores estimates outside plates and oversized configuration files', () => {
+      const outside = '<config><metadata key="prediction" value="99"/></config>'
+      expect(parseMesh('3mf', withConfig({ 'Metadata/slice_info.config': outside })).threeMf!.slicer).toBeNull()
+      const huge = JSON.stringify({ printer_settings_id: 'x', padding: 'y'.repeat(5 * 1024 * 1024) })
+      expect(parseMesh('3mf', withConfig({ 'Metadata/project_settings.config': huge })).threeMf!.slicer).toBeNull()
+    })
+
+    const bambu = '/opt/bambustudio-bin/resources/calib/pressure_advance/auto_pa_line_single.3mf'
+    test.skipIf(!existsSync(bambu))('reads a real Bambu Studio project when installed', () => {
+      const file = readFileSync(bambu)
+      const mesh = parseMesh('3mf', file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer)
+      expect(mesh.threeMf!.application).toStartWith('BambuStudio')
+      expect(mesh.threeMf!.slicer).toMatchObject({ printer: 'Bambu Lab A1 0.4 nozzle', layerHeight: 0.2, printSeconds: null })
+      expect(mesh.threeMf!.slicer!.filaments).toEqual(['PLA'])
+    })
   })
 })

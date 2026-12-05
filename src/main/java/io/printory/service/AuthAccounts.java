@@ -1,10 +1,10 @@
 package io.printory.service;
 
+import io.printory.model.Ids;
 import io.printory.model.AccountPrincipal;
 import io.printory.repository.AccountRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
@@ -30,7 +30,7 @@ public class AuthAccounts implements UserDetailsService {
     }
 
     public boolean createFirstAdministrator(String username, String password) {
-        return accounts.insertFirstAdministrator(UUID.randomUUID(), normalizeUsername(username), passwords.encode(password));
+        return accounts.insertFirstAdministrator(Ids.next(), normalizeUsername(username), passwords.encode(password));
     }
 
     @Override

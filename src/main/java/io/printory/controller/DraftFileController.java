@@ -6,6 +6,8 @@ import io.printory.exception.InvalidUploadException;
 import io.printory.exception.UploadBusyException;
 import io.printory.model.AccountPrincipal;
 import io.printory.model.DraftFile;
+import io.printory.model.FileMetadata;
+import io.printory.model.FileMetadataReport;
 import io.printory.model.UploadPath;
 import io.printory.service.DraftFiles;
 import jakarta.servlet.http.HttpServletResponse;
@@ -23,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -84,6 +87,12 @@ class DraftFileController {
         } finally {
             uploads.release();
         }
+    }
+
+    @PutMapping(path = "/{file}/metadata", consumes = MediaType.APPLICATION_JSON_VALUE)
+    FileMetadata saveMetadata(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model,
+            @PathVariable UUID draft, @PathVariable UUID file, @RequestBody FileMetadataReport report) {
+        return files.saveMetadata(principal.getId(), model, draft, file, report);
     }
 
     @GetMapping("/{file}")

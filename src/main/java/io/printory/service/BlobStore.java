@@ -4,6 +4,7 @@ import io.printory.exception.AccountNotFoundException;
 import io.printory.exception.BlobNotFoundException;
 import io.printory.exception.BlobStorageException;
 import io.printory.exception.BlobTooLargeException;
+import io.printory.model.Ids;
 import io.printory.model.StoredBlob;
 import io.printory.repository.AccountRepository;
 import io.printory.repository.BlobRepository;
@@ -96,7 +97,7 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         if (!accounts.existsById(ownerId)) {
             throw new AccountNotFoundException();
         }
-        var ticket = UUID.randomUUID().toString();
+        var ticket = Ids.next().toString();
         var stage = stagingPath(owner, ticket);
         try {
             requireDirectory(modelsDirectory, false);

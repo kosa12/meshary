@@ -1,5 +1,5 @@
 import { unzipSync } from 'three/addons/libs/fflate.module.js'
-import { MAX_TRIANGLES, type ThreeMfInfo } from './meshPreview'
+import { MAX_TRIANGLES, type SlicerInfo, type ThreeMfInfo } from './meshPreview'
 
 // A 3MF file is a ZIP archive of XML parts. Everything here stays inside the archive: no part is fetched
 // from a URL, no DOCTYPE or entity declaration is accepted, and archive names are never used as file paths.
@@ -8,6 +8,9 @@ const MAX_MODEL_BYTES = 32 * 1024 * 1024
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024
 const MAX_MODEL_PARTS = 64
 const MAX_THUMBNAIL_BYTES = 1024 * 1024
+const MAX_CONFIG_BYTES = 4 * 1024 * 1024
+const PROJECT_SETTINGS = 'Metadata/project_settings.config'
+const SLICE_INFO = 'Metadata/slice_info.config'
 const MAX_DEPTH = 8
 const MAX_VISITS = 200_000
 const MAX_TEXT = 200
@@ -177,6 +180,56 @@ function reader(data: ArrayBuffer) {
   }
 }
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, MAX_TEXT) : null)
+
+// Best-effort reader for the Bambu Studio / OrcaSlicer layout. Anything missing or malformed stays null.
+function slicerInfo(settings: Uint8Array | undefined, sliceInfo: Uint8Array | undefined): SlicerInfo | null {
+  const info: SlicerInfo = {
+    printer: null, printProfile: null, layerHeight: null, nozzle: null, filaments: [], printSeconds: null, weightGrams: null,
+  }
+  if (settings) {
+    try {
+      const parsed: unknown = JSON.parse(decoder.decode(settings))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const values = parsed as Record<string, unknown>
+        const layer = Number(values.layer_height)
+        const nozzles = Array.isArray(values.nozzle_diameter) ? values.nozzle_diameter.map(text).filter((entry) => entry !== null) : []
+        info.printer = text(values.printer_settings_id) ?? text(values.printer_model)
+        info.printProfile = text(values.print_settings_id)
+        info.layerHeight = Number.isFinite(layer) && layer > 0 ? layer : null
+        info.nozzle = nozzles.length > 0 ? [...new Set(nozzles)].join(', ') : null
+        if (Array.isArray(values.filament_type)) {
+          info.filaments = [...new Set(values.filament_type.map(text).filter((entry) => entry !== null))].slice(0, 16)
+        }
+      }
+    } catch {
+      // A malformed or non-UTF-8 settings file only removes the optional details.
+    }
+  }
+  if (sliceInfo) {
+    try {
+      let inPlate = false
+      let seconds = 0
+      let grams = 0
+      for (const { name, attrs, closing } of tags(readXml(sliceInfo))) {
+        if (name === 'plate') inPlate = !closing
+        else if (inPlate && name === 'metadata' && !closing) {
+          const value = Number(attrs.value)
+          if (!Number.isFinite(value) || value < 0) continue
+          if (attrs.key === 'prediction') seconds += value
+          else if (attrs.key === 'weight') grams += value
+        }
+      }
+      info.printSeconds = seconds > 0 ? seconds : null
+      info.weightGrams = grams > 0 ? grams : null
+    } catch {
+      // Slice results are optional.
+    }
+  }
+  const found = Object.values(info).some((value) => value !== null && !(Array.isArray(value) && value.length === 0))
+  return found ? info : null
+}
+
 export type ThreeMf = { positions: Float32Array<ArrayBuffer>; info: ThreeMfInfo }
 
 export function parseThreeMf(data: ArrayBuffer): ThreeMf {
@@ -195,6 +248,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     let models = 0
     archive = read((name, size) => {
       if (name === thumbnailName) return size > 0 && size <= MAX_THUMBNAIL_BYTES
+      if (name === PROJECT_SETTINGS || name === SLICE_INFO) return size > 0 && size <= MAX_CONFIG_BYTES
       if (!name.toLowerCase().endsWith('.model')) return false
       if (size > MAX_MODEL_BYTES) throw fail('A 3MF model part exceeds the 32 MiB preview limit.')
       if (++models > MAX_MODEL_PARTS && name !== rootName) throw fail('The 3MF has too many model parts to preview.')
@@ -280,6 +334,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
       designer: root.metadata.get('Designer') ?? null,
       license: root.metadata.get('LicenseTerms') ?? null,
       objects,
+      slicer: slicerInfo(archive[PROJECT_SETTINGS], archive[SLICE_INFO]),
       thumbnail: embedded && isPng(embedded) ? new Uint8Array(embedded) : null,
     },
   }

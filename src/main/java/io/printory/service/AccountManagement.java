@@ -9,6 +9,7 @@ import io.printory.exception.InvalidNewPasswordException;
 import io.printory.exception.LastAdministratorException;
 import io.printory.exception.SelfDisableException;
 import io.printory.exception.UsernameTakenException;
+import io.printory.model.Ids;
 import io.printory.model.AccountPrincipal;
 import io.printory.model.AccountRole;
 import io.printory.model.AccountSummary;
@@ -40,7 +41,7 @@ public class AccountManagement {
         if (!validUsername(username)) {
             throw new InvalidAccountDetailsException();
         }
-        var id = UUID.randomUUID();
+        var id = Ids.next();
         var name = normalizeUsername(username);
         if (!accounts.insert(id, name, encodeNewPassword(password), role)) {
             throw new UsernameTakenException();

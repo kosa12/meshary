@@ -31,9 +31,9 @@ public class DraftFileRepository {
 
     private final DSLContext database;
 
-    public List<DraftFile> list(UUID owner, UUID model, UUID draft) {
+    public List<Entry> list(UUID owner, UUID model, UUID draft) {
         return files(database, owner, model, draft).orderBy(REVISION_FILES.CREATED_AT, REVISION_FILES.ID)
-                .fetch(Records.mapping(DraftFileRepository::entry)).stream().map(Entry::file).toList();
+                .fetch(Records.mapping(DraftFileRepository::entry));
     }
 
     public Optional<Entry> find(UUID owner, UUID model, UUID draft, UUID id) {
@@ -99,7 +99,7 @@ public class DraftFileRepository {
 
     private static Entry entry(String id, String path, String kind, long size, long createdAt, String blobId, String sha256) {
         var format = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-        return new Entry(new DraftFile(UUID.fromString(id), path, kind, size, createdAt, format, sha256), UUID.fromString(blobId));
+        return new Entry(new DraftFile(UUID.fromString(id), path, kind, size, createdAt, format, sha256, null), UUID.fromString(blobId));
     }
 
     public record Entry(DraftFile file, UUID blobId) {}

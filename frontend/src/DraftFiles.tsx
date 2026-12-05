@@ -1,11 +1,21 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, csrfHeader, requireSuccess } from './authApi'
-import { meshFormat, type MeshFormat } from './viewer/meshPreview'
+import { meshFormat, type ExtractionReport, type MeshFormat } from './viewer/meshPreview'
+import { uuidV7 } from './uuidV7'
 import { PreviewBoundary } from './viewer/PreviewBoundary'
 
 const MeshViewer = lazy(() => import('./viewer/MeshViewer'))
 
 const fileKinds = { MESH: 'Mesh', CAD: 'CAD', PROJECT: 'Slicer project', DOCUMENT: 'Document', IMAGE: 'Image' }
+type FileMetadata = {
+  status: 'SUCCEEDED' | 'FAILED'
+  dimensions: number[] | null
+  unit: string | null
+  triangles: number | null
+  objects: number | null
+  error: string | null
+  updatedAt: number
+}
 type DraftFile = {
   id: string
   path: string
@@ -14,21 +24,13 @@ type DraftFile = {
   createdAt: number
   format: string
   sha256: string
+  metadata: FileMetadata | null
 }
 type PendingFile = { id: string; file: File; path: string }
 type UploadItem = PendingFile & {
   status: 'waiting' | 'sending' | 'complete' | 'failed' | 'cancelled'
   percent: number | null
   detail?: string
-}
-
-function uploadId() {
-  // getRandomValues is also available on local HTTP origins without a secure context.
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
 async function upload(base: string, item: PendingFile, signal: AbortSignal, progress: (percent: number) => void) {
@@ -58,6 +60,15 @@ async function upload(base: string, item: PendingFile, signal: AbortSignal, prog
   })
 }
 
+function extractionSummary(metadata: FileMetadata | null) {
+  if (!metadata) return 'Not extracted yet. Open the preview or use Extract details.'
+  if (metadata.status === 'FAILED') return `Extraction failed: ${metadata.error}`
+  const [x, y, z] = metadata.dimensions ?? []
+  const size = [x, y, z].map((value) => value.toLocaleString(undefined, { maximumSignificantDigits: 5 })).join(' × ')
+  const objects = metadata.objects === null ? '' : `, ${metadata.objects} objects`
+  return `${size} ${metadata.unit ?? 'file units'}, ${metadata.triangles?.toLocaleString()} triangles${objects}. Measured by your browser and advisory only.`
+}
+
 export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved }: {
   modelId: string
   draftId: string
@@ -72,6 +83,7 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
+  const [metadataError, setMetadataError] = useState('')
   const [thumbnailBusy, setThumbnailBusy] = useState(false)
   const [thumbnailFeedback, setThumbnailFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
@@ -134,8 +146,24 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
 
   function select(selection: FileList | null) {
     if (selection) void send(Array.from(selection, (file) => ({
-      id: uploadId(), file, path: file.webkitRelativePath || file.name,
+      id: uuidV7(), file, path: file.webkitRelativePath || file.name,
     })))
+  }
+
+  async function reportMetadata(file: DraftFile, report: ExtractionReport) {
+    setMetadataError('')
+    try {
+      const headers = await csrfHeader()
+      const response = await fetch(`${base}/${file.id}/metadata`, {
+        method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report),
+      })
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      const metadata = await response.json() as FileMetadata
+      setFiles((current) => current && current.map((entry) => entry.id === file.id ? { ...entry, metadata } : entry))
+    } catch (failure) {
+      setMetadataError(failure instanceof Error ? failure.message : 'Could not save the extracted details.')
+    }
   }
 
   async function saveThumbnail(image: Blob) {
@@ -227,7 +255,10 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
                     {new Date(file.createdAt).toLocaleString()}
                   </time></dd>
                   <dt>SHA-256</dt><dd><code>{file.sha256}</code></dd>
+                  {format && <><dt>Geometry details</dt><dd>{extractionSummary(file.metadata)}</dd></>}
                 </dl>
+                {format && <button type="button" aria-label={`${file.metadata?.status === 'FAILED' ? 'Retry' : 'Run'} extraction for ${file.path}`}
+                  onClick={() => setPreview({ ...file, format })}>{file.metadata?.status === 'FAILED' ? 'Retry extraction' : 'Extract details'}</button>}
               </details>
             </li>
           )
@@ -239,7 +270,8 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
         <PreviewBoundary key={preview.id}>
           <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
             <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format}
-              onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy} />
+              onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy}
+              onExtracted={(report) => void reportMetadata(preview, report)} />
           </Suspense>
         </PreviewBoundary>
       </section>}
@@ -250,6 +282,7 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
           event.currentTarget.value = ''
         }} />
       </label></p>
+      {metadataError && <p role="alert">{metadataError}</p>}
       {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
       {thumbnailFeedback && <p role={thumbnailFeedback.error ? 'alert' : 'status'}>{thumbnailFeedback.message}</p>}
       <button type="button" disabled={running || thumbnailBusy} onClick={close}>Close files</button>

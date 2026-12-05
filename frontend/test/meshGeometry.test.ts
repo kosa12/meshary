@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { parseMesh } from '../src/viewer/meshGeometry'
-import { checkPreviewSize, MAX_PREVIEW_BYTES, MAX_TRIANGLES, meshFormat } from '../src/viewer/meshPreview'
+import {
+  checkPreviewSize, extractionReport, MAX_PREVIEW_BYTES, MAX_TRIANGLES, meshFormat, PARSER_VERSION,
+} from '../src/viewer/meshPreview'
 
 const encode = (text: string) => new TextEncoder().encode(text).buffer
 const stl = `solid part
@@ -77,5 +79,17 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(meshFormat('Project.3MF')).toBe('3mf')
     expect(meshFormat('part.iges')).toBeUndefined()
     expect(meshFormat('obj')).toBeUndefined()
+  })
+})
+
+describe('extraction reports', () => {
+  test('summarize successful parses and failures for the server', () => {
+    const mesh = parseMesh('obj', encode('v 0 0 0\nv 3 0 0\nv 3 2 0\nf 1 2 3\n'))
+    expect(extractionReport(mesh)).toEqual({
+      status: 'SUCCEEDED', parserVersion: PARSER_VERSION, dimensions: [3, 2, 0], unit: null, triangles: 1, objects: null,
+    })
+    const failed = extractionReport({ error: 'x'.repeat(300) })
+    expect(failed.status).toBe('FAILED')
+    expect('error' in failed && failed.error.length).toBe(200)
   })
 })
