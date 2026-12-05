@@ -150,6 +150,11 @@ public class BlobStore implements InitializingBean, HealthIndicator {
                 ? Health.down().build() : Health.up().build();
     }
 
+    public long usableSpace() throws IOException {
+        requireDirectory(modelsDirectory, false);
+        return Files.getFileStore(modelsDirectory).getUsableSpace();
+    }
+
     private StoredBlob finishReceipt(String owner, String ticket, Path stage, Content content) throws IOException {
         var existing = blobs.findByHash(owner, content.sha256());
         if (existing != null && (STAGING.equals(existing.state()) || BLOCKED.equals(existing.state()))) {

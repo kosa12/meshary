@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AccountSettings } from './AccountSettings'
+import { AdminOverview } from './AdminOverview'
 import { ModelLibrary } from './ModelLibrary'
 import { api, write, type CurrentUser } from './authApi'
 import './style.css'
@@ -99,6 +100,7 @@ function AuthApp() {
           <button onClick={signOut} disabled={busy}>Sign out</button>
           <ModelLibrary refreshSession={refresh} />
           <AccountSettings user={user} refreshSession={refresh} />
+          {user.role === 'ADMIN' && <AdminOverview refreshSession={refresh} />}
         </>
       )}
       {error && <p role="alert">{error}</p>}
