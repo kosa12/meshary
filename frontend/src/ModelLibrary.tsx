@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from './authApi'
+import { DraftFiles } from './DraftFiles'
 
 type LibraryModel = {
   id: string
@@ -19,6 +20,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [results, setResults] = useState<ModelPage | null>(null)
   const [page, setPage] = useState(0)
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [openFiles, setOpenFiles] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -99,7 +101,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   return (
     <section aria-labelledby="library-title">
       <h2 id="library-title">Your library</h2>
-      {!editor && <button type="button" disabled={busy || loading} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
+      {!editor && <button type="button" disabled={busy || loading || openFiles !== null} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
       {editor && (
         <form key={model?.id ?? 'new-model'} onSubmit={save}>
           <h3>{model ? 'Edit model' : 'New model'}</h3>
@@ -129,15 +131,19 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
           {item.sourceUrl && <p><a href={item.sourceUrl} target="_blank" rel="noreferrer">Original source</a></p>}
           <p>Updated <time dateTime={new Date(item.updatedAt).toISOString()}>{new Date(item.updatedAt).toLocaleDateString()}</time></p>
           <div className="model-actions">
-            <button type="button" disabled={busy || loading || editor !== null} onClick={() => edit(item.id)} aria-label={`Edit ${item.title}`}>Edit</button>
-            <button type="button" disabled={busy || loading || editor !== null} onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>Delete</button>
+            {item.draftId && openFiles !== item.id && <button type="button" disabled={busy || loading || editor !== null || openFiles !== null}
+              onClick={() => setOpenFiles(item.id)} aria-label={`Files for ${item.title}`}>Files</button>}
+            <button type="button" disabled={busy || loading || editor !== null || openFiles !== null} onClick={() => edit(item.id)} aria-label={`Edit ${item.title}`}>Edit</button>
+            <button type="button" disabled={busy || loading || editor !== null || openFiles !== null} onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>Delete</button>
           </div>
+          {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId}
+            refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }} />}
         </article>
       ))}
       {(page > 0 || results?.hasMore) && (
         <nav className="model-actions" aria-label="Library pages">
-          <button type="button" disabled={busy || loading || editor !== null || page === 0} onClick={() => load(page - 1)}>Previous</button>
-          <button type="button" disabled={busy || loading || editor !== null || !results?.hasMore} onClick={() => load(page + 1)}>Next</button>
+          <button type="button" disabled={busy || loading || editor !== null || openFiles !== null || page === 0} onClick={() => load(page - 1)}>Previous</button>
+          <button type="button" disabled={busy || loading || editor !== null || openFiles !== null || !results?.hasMore} onClick={() => load(page + 1)}>Next</button>
         </nav>
       )}
     </section>

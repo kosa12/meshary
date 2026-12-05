@@ -6,6 +6,9 @@ printory:
 spring:
   jooq:
     sql-dialect: SQLITE
+  servlet:
+    multipart:
+      resolve-lazily: true
   mvc:
     problemdetails:
       enabled: true

@@ -1,0 +1,104 @@
+package io.printory.repository;
+
+import io.printory.exception.BlobNotFoundException;
+import io.printory.exception.DraftNotFoundException;
+import io.printory.model.DraftFile;
+import io.printory.model.UploadPath;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import lombok.RequiredArgsConstructor;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.Record6;
+import org.jooq.Records;
+import org.jooq.SelectConditionStep;
+import org.springframework.stereotype.Repository;
+
+import static io.printory.database.generated.Tables.BLOBS;
+import static io.printory.database.generated.Tables.MODELS;
+import static io.printory.database.generated.Tables.REVISIONS;
+import static io.printory.database.generated.Tables.REVISION_FILES;
+import static org.jooq.impl.DSL.greatest;
+import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.val;
+
+@Repository
+@RequiredArgsConstructor
+public class DraftFileRepository {
+
+    private final DSLContext database;
+
+    public List<DraftFile> list(UUID owner, UUID model, UUID draft) {
+        return files(database, owner, model, draft).orderBy(REVISION_FILES.CREATED_AT, REVISION_FILES.ID)
+                .fetch(Records.mapping(DraftFileRepository::entry)).stream().map(Entry::file).toList();
+    }
+
+    public Optional<Entry> find(UUID owner, UUID model, UUID draft, UUID id) {
+        return find(database, owner, model, draft, id);
+    }
+
+    public boolean draftExists(UUID owner, UUID model, UUID draft) {
+        return draftExists(database, owner, model, draft);
+    }
+
+    public DraftFile attachReadyBlob(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, UUID blobId) {
+        var now = System.currentTimeMillis();
+
+        return database.transactionResult(configuration -> {
+            var sql = configuration.dsl();
+            var inserted = sql.insertInto(REVISION_FILES, REVISION_FILES.REVISION_ID, REVISION_FILES.ID,
+                            REVISION_FILES.MODEL_ID, REVISION_FILES.OWNER_ID, REVISION_FILES.BLOB_ID,
+                            REVISION_FILES.RELATIVE_PATH, REVISION_FILES.KIND, REVISION_FILES.CREATED_AT)
+                    .select(sql.select(REVISIONS.ID, val(id.toString()), MODELS.ID, MODELS.OWNER_ID, BLOBS.ID,
+                                    val(path.path()), val(path.kind()), val(now))
+                            .from(REVISIONS).join(MODELS).on(REVISIONS.MODEL_ID.eq(MODELS.ID))
+                            .join(BLOBS).on(BLOBS.OWNER_ID.eq(MODELS.OWNER_ID).and(BLOBS.ID.eq(blobId.toString())))
+                            .where(editable(owner, model, draft).and(BLOBS.STATE.eq(BlobRepository.READY))))
+                    .onConflict(REVISION_FILES.REVISION_ID, REVISION_FILES.ID).doNothing().execute();
+            if (inserted > 0) {
+                sql.update(MODELS).set(MODELS.UPDATED_AT, greatest(MODELS.UPDATED_AT, val(now)))
+                        .where(MODELS.ID.eq(model.toString()).and(MODELS.OWNER_ID.eq(owner.toString()))).execute();
+            }
+            return find(sql, owner, model, draft, id).map(Entry::file).orElseThrow(() -> {
+                if (!draftExists(sql, owner, model, draft)) {
+                    throw new DraftNotFoundException();
+                }
+                return new BlobNotFoundException();
+            });
+        });
+    }
+
+    private static Condition editable(UUID owner, UUID model, UUID draft) {
+        return MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.ID.eq(model.toString()))
+                .and(REVISIONS.ID.eq(draft.toString())).and(REVISIONS.STATE.eq(ModelRepository.DRAFT));
+    }
+
+    private static boolean draftExists(DSLContext sql, UUID owner, UUID model, UUID draft) {
+        return sql.fetchExists(selectOne().from(REVISIONS).join(MODELS).on(REVISIONS.MODEL_ID.eq(MODELS.ID))
+                .where(editable(owner, model, draft)));
+    }
+
+    private static SelectConditionStep<Record6<String, String, String, Long, Long, String>>
+            files(DSLContext sql, UUID owner, UUID model, UUID draft) {
+
+        return sql.select(REVISION_FILES.ID, REVISION_FILES.RELATIVE_PATH, REVISION_FILES.KIND, BLOBS.SIZE_BYTES,
+                        REVISION_FILES.CREATED_AT, BLOBS.ID)
+                .from(REVISION_FILES).join(REVISIONS).on(REVISION_FILES.REVISION_ID.eq(REVISIONS.ID))
+                .join(MODELS).on(REVISION_FILES.MODEL_ID.eq(MODELS.ID))
+                .join(BLOBS).on(REVISION_FILES.BLOB_ID.eq(BLOBS.ID).and(REVISION_FILES.OWNER_ID.eq(BLOBS.OWNER_ID)))
+                .where(editable(owner, model, draft).and(REVISION_FILES.OWNER_ID.eq(owner.toString())));
+    }
+
+    private static Optional<Entry> find(DSLContext sql, UUID owner, UUID model, UUID draft, UUID id) {
+        return files(sql, owner, model, draft).and(REVISION_FILES.ID.eq(id.toString()))
+                .fetchOptional(Records.mapping(DraftFileRepository::entry));
+    }
+
+    private static Entry entry(String id, String path, String kind, long size, long createdAt, String blobId) {
+        return new Entry(new DraftFile(UUID.fromString(id), path, kind, size, createdAt), UUID.fromString(blobId));
+    }
+
+    public record Entry(DraftFile file, UUID blobId) {}
+}

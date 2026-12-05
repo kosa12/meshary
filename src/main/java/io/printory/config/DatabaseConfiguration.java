@@ -1,4 +1,4 @@
-package io.printory.database;
+package io.printory.config;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;

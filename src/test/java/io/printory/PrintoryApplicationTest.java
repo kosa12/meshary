@@ -29,7 +29,7 @@ class PrintoryApplicationTest extends HttpIntegrationTest {
     @Test
     void migratesTheRuntimeDatabaseAndQueriesItWithGeneratedJooqCode() {
         assertThat(dataDir.resolve("database/printory.db")).isRegularFile();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("6");
         assertThat(database.select(PRINTORY_DATABASE_PROBE.MARKER).from(PRINTORY_DATABASE_PROBE)
                 .fetchSingle().value1()).isEqualTo("printory");
     }

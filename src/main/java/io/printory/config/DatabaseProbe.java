@@ -1,4 +1,4 @@
-package io.printory.database;
+package io.printory.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;

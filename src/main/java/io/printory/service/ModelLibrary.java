@@ -6,99 +6,45 @@ import io.printory.exception.ModelNotFoundException;
 import io.printory.model.LibraryModel;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
+import io.printory.repository.ModelRepository;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
-import org.jooq.DSLContext;
-import org.jooq.Record9;
-import org.jooq.Records;
-import org.jooq.SelectConditionStep;
 import org.springframework.stereotype.Service;
-
-import static io.printory.database.generated.Tables.MODELS;
-import static io.printory.database.generated.Tables.REVISIONS;
-import static org.jooq.impl.DSL.greatest;
-import static org.jooq.impl.DSL.val;
 
 @Service
 @RequiredArgsConstructor
 public class ModelLibrary {
 
-    private static final String DRAFT = "DRAFT";
-    private final DSLContext database;
+    private final ModelRepository models;
 
     public ModelPage list(UUID owner, int page, int size) {
         if (page < 0 || size < 1 || size > 50) {
             throw new InvalidPageException();
         }
-        var models = byOwner(database, owner).orderBy(MODELS.UPDATED_AT.desc(), MODELS.ID)
-                .limit(size + 1).offset((long) page * size).fetch(Records.mapping(ModelLibrary::view));
-        return new ModelPage(List.copyOf(models.subList(0, Math.min(models.size(), size))), models.size() > size);
+        var entries = models.list(owner, (long) page * size, size + 1);
+        return new ModelPage(List.copyOf(entries.subList(0, Math.min(entries.size(), size))), entries.size() > size);
     }
 
     public LibraryModel get(UUID owner, UUID id) {
-        return find(database, owner, id);
+        return models.find(owner, id).orElseThrow(ModelNotFoundException::new);
     }
 
     public LibraryModel create(UUID owner, ModelMetadata input) {
-        var metadata = validate(input);
-        var id = UUID.randomUUID();
-        var now = System.currentTimeMillis();
-        return database.transactionResult(configuration -> {
-            var sql = configuration.dsl();
-            sql.insertInto(MODELS, MODELS.ID, MODELS.OWNER_ID, MODELS.TITLE, MODELS.DESCRIPTION, MODELS.AUTHOR,
-                            MODELS.SOURCE_URL, MODELS.LICENSE, MODELS.CREATED_AT, MODELS.UPDATED_AT)
-                    .values(id.toString(), owner.toString(), metadata.title(), metadata.description(), metadata.author(),
-                            metadata.sourceUrl(), metadata.license(), now, now).execute();
-            sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT)
-                    .values(UUID.randomUUID().toString(), id.toString(), DRAFT, now).execute();
-            return find(sql, owner, id);
-        });
+        return models.create(owner, validate(input));
     }
 
     public LibraryModel update(UUID owner, UUID id, ModelMetadata input) {
-        var metadata = validate(input);
-        return database.transactionResult(configuration -> {
-            var sql = configuration.dsl();
-            var changed = sql.update(MODELS).set(MODELS.TITLE, metadata.title())
-                    .set(MODELS.DESCRIPTION, metadata.description()).set(MODELS.AUTHOR, metadata.author())
-                    .set(MODELS.SOURCE_URL, metadata.sourceUrl()).set(MODELS.LICENSE, metadata.license())
-                    .set(MODELS.UPDATED_AT, greatest(MODELS.UPDATED_AT, val(System.currentTimeMillis())))
-                    .where(MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.ID.eq(id.toString()))).execute();
-            if (changed == 0) {
-                throw new ModelNotFoundException();
-            }
-            return find(sql, owner, id);
-        });
+        return models.update(owner, id, validate(input)).orElseThrow(ModelNotFoundException::new);
     }
 
     public void delete(UUID owner, UUID id) {
-        if (database.deleteFrom(MODELS).where(MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.ID.eq(id.toString())))
-                .execute() == 0) {
+        if (!models.delete(owner, id)) {
             throw new ModelNotFoundException();
         }
-    }
-
-    private static LibraryModel find(DSLContext sql, UUID owner, UUID id) {
-        return byOwner(sql, owner).and(MODELS.ID.eq(id.toString())).fetchOptional(Records.mapping(ModelLibrary::view))
-                .orElseThrow(ModelNotFoundException::new);
-    }
-
-    private static SelectConditionStep<Record9<String, String, String, String, String, String, Long, Long, String>>
-            byOwner(DSLContext sql, UUID owner) {
-        return sql.select(MODELS.ID, MODELS.TITLE, MODELS.DESCRIPTION, MODELS.AUTHOR, MODELS.SOURCE_URL, MODELS.LICENSE,
-                        MODELS.CREATED_AT, MODELS.UPDATED_AT, REVISIONS.ID)
-                .from(MODELS).leftJoin(REVISIONS).on(REVISIONS.MODEL_ID.eq(MODELS.ID).and(REVISIONS.STATE.eq(DRAFT)))
-                .where(MODELS.OWNER_ID.eq(owner.toString()));
-    }
-
-    private static LibraryModel view(String id, String title, String description, String author, String sourceUrl,
-            String license, long createdAt, long updatedAt, String draftId) {
-        return new LibraryModel(UUID.fromString(id), title, description, author, sourceUrl, license, createdAt, updatedAt,
-                draftId == null ? null : UUID.fromString(draftId));
     }
 
     static ModelMetadata validate(ModelMetadata input) {

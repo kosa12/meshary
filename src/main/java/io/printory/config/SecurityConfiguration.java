@@ -10,6 +10,7 @@ import io.printory.service.AuthAccounts;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +25,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -31,6 +35,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 class SecurityConfiguration {
 
     private static final String LOGIN = "/api/v1/auth/login";
+    private static final String DRAFT_UPLOAD = "/api/v1/models/{model}/drafts/{draft}/files/{file}";
 
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -39,11 +44,12 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain security(HttpSecurity http, AuthAccounts accounts,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
         var loginMatcher = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN);
         var attempts = new LoginAttempts(System::nanoTime);
 
         return http
+                .csrf(csrf -> csrf.csrfTokenRequestHandler(draftUploadCsrf()))
                 .authorizeHttpRequests(rules -> rules
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health",
@@ -84,6 +90,26 @@ class SecurityConfiguration {
                     chain.doFilter(request, response);
                 }, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    private static CsrfTokenRequestHandler draftUploadCsrf() {
+        var upload = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, DRAFT_UPLOAD);
+        var delegate = new XorCsrfTokenRequestAttributeHandler();
+        return new CsrfTokenRequestHandler() {
+            @Override
+            public void handle(HttpServletRequest request, HttpServletResponse response, Supplier<CsrfToken> token) {
+                delegate.handle(request, response, token);
+            }
+
+            @Override
+            public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken token) {
+                // Parameter fallback would parse the multipart body before draft authorization.
+                if (upload.matches(request) && request.getHeader(token.getHeaderName()) == null) {
+                    return null;
+                }
+                return delegate.resolveCsrfTokenValue(request, token);
+            }
+        };
     }
 
 }

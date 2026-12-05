@@ -5,6 +5,9 @@ import io.printory.exception.BlobNotFoundException;
 import io.printory.exception.BlobStorageException;
 import io.printory.exception.BlobTooLargeException;
 import io.printory.model.StoredBlob;
+import io.printory.repository.AccountRepository;
+import io.printory.repository.BlobRepository;
+import io.printory.repository.BlobRepository.BlobRow;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,10 +28,6 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
-import org.jooq.DSLContext;
-import org.jooq.Record6;
-import org.jooq.Records;
-import org.jooq.SelectConditionStep;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
@@ -36,41 +35,39 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.stereotype.Service;
 
-import static io.printory.database.generated.Tables.ACCOUNTS;
-import static io.printory.database.generated.Tables.BLOBS;
+import static io.printory.repository.BlobRepository.BLOCKED;
+import static io.printory.repository.BlobRepository.MISSING;
+import static io.printory.repository.BlobRepository.READY;
+import static io.printory.repository.BlobRepository.RECEIVING;
+import static io.printory.repository.BlobRepository.STAGING;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
-import static org.jooq.impl.DSL.noCondition;
-import static org.jooq.impl.DSL.selectOne;
 
 @Service
 @DependsOnDatabaseInitialization
 public class BlobStore implements InitializingBean, HealthIndicator {
 
-    private static final String RECEIVING = "RECEIVING";
-    private static final String STAGING = "STAGING";
-    private static final String READY = "READY";
-    private static final String MISSING = "MISSING";
-    private static final String BLOCKED = "BLOCKED";
     private static final int BUFFER_BYTES = 64 * 1024;
     private static final int RECOVERY_BATCH_SIZE = 100;
     private static final Pattern STORAGE_HASH = Pattern.compile("[0-9a-f]{64}");
 
-    private final DSLContext database;
+    private final BlobRepository blobs;
+    private final AccountRepository accounts;
     private final Path dataDirectory;
     private final long maxBlobBytes;
     private final Object[] locks = IntStream.range(0, 32).mapToObj(_ -> new Object()).toArray();
     private Path modelsDirectory;
 
-    public BlobStore(DSLContext database, @Value("${printory.data-dir}") String dataDirectory,
+    public BlobStore(BlobRepository blobs, AccountRepository accounts, @Value("${printory.data-dir}") String dataDirectory,
             @Value("${printory.storage.max-blob-bytes}") long maxBlobBytes) {
         if (maxBlobBytes < 1) {
             throw new IllegalArgumentException("The storage byte limit must be positive");
         }
-        this.database = database;
+        this.blobs = blobs;
+        this.accounts = accounts;
         this.dataDirectory = Path.of(dataDirectory);
         this.maxBlobBytes = maxBlobBytes;
     }
@@ -81,8 +78,7 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         requireDirectory(modelsDirectory, true);
         String cursor = "";
         while (true) {
-            var batch = rows().and(BLOBS.ID.gt(cursor)).orderBy(BLOBS.ID).limit(RECOVERY_BATCH_SIZE)
-                    .fetch(Records.mapping(BlobRow::new));
+            var batch = blobs.scanAfter(cursor, RECOVERY_BATCH_SIZE);
             if (batch.isEmpty()) {
                 return;
             }
@@ -96,7 +92,7 @@ public class BlobStore implements InitializingBean, HealthIndicator {
     // The caller supplies the authorized owner and closes the input stream.
     public StoredBlob store(UUID ownerId, InputStream input) {
         var owner = ownerId.toString();
-        if (!database.fetchExists(selectOne().from(ACCOUNTS).where(ACCOUNTS.ID.eq(owner)))) {
+        if (!accounts.existsById(ownerId)) {
             throw new AccountNotFoundException();
         }
         var ticket = UUID.randomUUID().toString();
@@ -107,8 +103,7 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         } catch (IOException failure) {
             throw new BlobStorageException(failure);
         }
-        database.insertInto(BLOBS, BLOBS.ID, BLOBS.OWNER_ID, BLOBS.STATE, BLOBS.STAGING_ID)
-                .values(ticket, owner, RECEIVING, ticket).execute();
+        blobs.beginReceipt(owner, ticket);
         try {
             var content = receive(input, stage);
             synchronized (lock(owner, content.sha256())) {
@@ -136,12 +131,12 @@ public class BlobStore implements InitializingBean, HealthIndicator {
                 requireDirectory(modelsDirectory, false);
                 requireDirectory(target.getParent(), false);
                 if (!hasExpectedSize(target, row.size())) {
-                    markMissing(row);
+                    blobs.markMissing(row.id());
                     throw new BlobNotFoundException();
                 }
                 return Files.newInputStream(target, READ, NOFOLLOW_LINKS);
             } catch (NoSuchFileException failure) {
-                markMissing(row);
+                blobs.markMissing(row.id());
                 throw new BlobNotFoundException();
             } catch (IOException failure) {
                 throw new BlobStorageException(failure);
@@ -151,15 +146,15 @@ public class BlobStore implements InitializingBean, HealthIndicator {
 
     @Override
     public Health health() {
-        return database.fetchExists(selectOne().from(BLOBS).where(BLOBS.STATE.in(MISSING, BLOCKED)))
+        return blobs.hasUnavailableBlobs()
                 ? Health.down().build() : Health.up().build();
     }
 
     private StoredBlob finishReceipt(String owner, String ticket, Path stage, Content content) throws IOException {
-        var existing = findByHash(owner, content.sha256());
+        var existing = blobs.findByHash(owner, content.sha256());
         if (existing != null && (STAGING.equals(existing.state()) || BLOCKED.equals(existing.state()))) {
             recover(existing);
-            existing = findByHash(owner, content.sha256());
+            existing = blobs.findByHash(owner, content.sha256());
         }
         if (existing != null) {
             if (BLOCKED.equals(existing.state())) {
@@ -173,20 +168,13 @@ public class BlobStore implements InitializingBean, HealthIndicator {
                     discardReceipt(owner, ticket);
                     return existing.summary();
                 }
-                markMissing(existing);
+                blobs.markMissing(existing.id());
             }
         }
 
         var id = existing == null ? ticket : existing.id();
         var reserved = new BlobRow(id, owner, content.sha256(), content.size(), ticket, STAGING);
-        database.transaction(configuration -> {
-            var sql = configuration.dsl();
-            if (!id.equals(ticket)) {
-                sql.deleteFrom(BLOBS).where(BLOBS.ID.eq(ticket).and(BLOBS.STATE.eq(RECEIVING))).execute();
-            }
-            sql.update(BLOBS).set(BLOBS.SHA256, content.sha256()).set(BLOBS.SIZE_BYTES, content.size())
-                    .set(BLOBS.STATE, STAGING).set(BLOBS.STAGING_ID, ticket).where(BLOBS.ID.eq(id)).execute();
-        });
+        blobs.reserve(reserved);
         publish(reserved, stage);
         return reserved.summary();
     }
@@ -227,7 +215,7 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         var target = blobPath(row);
         if (READY.equals(row.state())) {
             if (!hasExpectedSize(target, row.size())) {
-                markMissing(row);
+                blobs.markMissing(row.id());
             }
             return;
         }
@@ -235,16 +223,16 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         var stage = stagingPath(row.owner(), row.stagingId());
         if (matchesContent(target, row)) {
             Files.deleteIfExists(stage);
-            markReady(row);
+            blobs.markReady(row.id());
         } else if (matchesContent(stage, row)) {
             if (attributes(target) == null) {
                 publish(row, stage);
             } else {
-                markBlocked(row);
+                blobs.markBlocked(row.id());
             }
         } else {
             Files.deleteIfExists(stage);
-            markMissing(row);
+            blobs.markMissing(row.id());
         }
     }
 
@@ -259,21 +247,21 @@ public class BlobStore implements InitializingBean, HealthIndicator {
             }
         } else {
             if (!matchesContent(target, row)) {
-                markBlocked(row);
+                blobs.markBlocked(row.id());
                 throw new IOException("A conflicting blob destination already exists");
             }
             Files.deleteIfExists(stage);
         }
-        markReady(row);
+        blobs.markReady(row.id());
     }
 
     private void discardFailedReceipt(String owner, String ticket, boolean deleteStage, RuntimeException failure) {
         try {
-            if (database.fetchExists(selectOne().from(BLOBS).where(BLOBS.ID.eq(ticket).and(BLOBS.STATE.eq(RECEIVING))))) {
+            if (blobs.hasReceivingTicket(ticket)) {
                 if (deleteStage) {
                     discardReceipt(owner, ticket);
                 } else {
-                    deleteReceiptRow(ticket);
+                    blobs.deleteReceipt(ticket);
                 }
             }
         } catch (IOException | RuntimeException cleanupFailure) {
@@ -288,41 +276,11 @@ public class BlobStore implements InitializingBean, HealthIndicator {
             requireDirectory(stage.getParent(), false);
             Files.deleteIfExists(stage);
         }
-        deleteReceiptRow(ticket);
-    }
-
-    private void deleteReceiptRow(String ticket) {
-        database.deleteFrom(BLOBS).where(BLOBS.ID.eq(ticket).and(BLOBS.STATE.eq(RECEIVING))).execute();
+        blobs.deleteReceipt(ticket);
     }
 
     private BlobRow findReady(String owner, String id) {
-        return rows().and(BLOBS.OWNER_ID.eq(owner)).and(BLOBS.ID.eq(id)).and(BLOBS.STATE.eq(READY))
-                .fetchOptional(Records.mapping(BlobRow::new)).orElseThrow(BlobNotFoundException::new);
-    }
-
-    private BlobRow findByHash(String owner, String hash) {
-        return rows().and(BLOBS.OWNER_ID.eq(owner)).and(BLOBS.SHA256.eq(hash)).fetchOne(Records.mapping(BlobRow::new));
-    }
-
-    private SelectConditionStep<Record6<String, String, String, Long, String, String>> rows() {
-        return database.select(BLOBS.ID, BLOBS.OWNER_ID, BLOBS.SHA256, BLOBS.SIZE_BYTES, BLOBS.STAGING_ID, BLOBS.STATE)
-                .from(BLOBS).where(noCondition());
-    }
-
-    private void markReady(BlobRow row) {
-        setState(row, READY);
-    }
-
-    private void markMissing(BlobRow row) {
-        setState(row, MISSING);
-    }
-
-    private void markBlocked(BlobRow row) {
-        database.update(BLOBS).set(BLOBS.STATE, BLOCKED).where(BLOBS.ID.eq(row.id())).execute();
-    }
-
-    private void setState(BlobRow row, String state) {
-        database.update(BLOBS).set(BLOBS.STATE, state).setNull(BLOBS.STAGING_ID).where(BLOBS.ID.eq(row.id())).execute();
+        return blobs.findReady(owner, id).orElseThrow(BlobNotFoundException::new);
     }
 
     private Object lock(String owner, String hash) {
@@ -391,10 +349,4 @@ public class BlobStore implements InitializingBean, HealthIndicator {
     }
 
     private record Content(String sha256, long size) {}
-
-    private record BlobRow(String id, String owner, String sha256, Long size, String stagingId, String state) {
-        StoredBlob summary() {
-            return new StoredBlob(UUID.fromString(id), sha256, size);
-        }
-    }
 }
