@@ -213,7 +213,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
       if (data.type === 'parsing') {
         clearTimeout(timer)
         setState({ status: 'Parsing mesh…' })
-        timer = setTimeout(() => finish({ error: 'The mesh took too long to parse.' }), 15_000)
+        timer = setTimeout(() => finish({ error: 'The mesh took too long to parse.' }), format === 'step' ? 60_000 : 15_000)
       } else {
         finish(data.type === 'ready' ? { mesh: data.mesh } : { error: data.message })
       }
@@ -238,6 +238,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
         <dt>Triangle vertices</dt><dd>{(mesh.positions.length / 3).toLocaleString()}</dd>
       </dl>
       {format === 'stl' && <p>STL does not encode a physical unit.</p>}
+      {format === 'step' && <p>STEP previews are tessellated approximations of the original CAD surfaces. Assemblies, colors and product data are not shown.</p>}
       {mesh.threeMf && <ThreeMfDetails info={mesh.threeMf} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />}
     </>
   )

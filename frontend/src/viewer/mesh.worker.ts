@@ -1,5 +1,5 @@
 import { requireSuccess } from '../authApi'
-import { parseMesh } from './meshGeometry'
+import { normalizeMesh, parseMesh } from './meshGeometry'
 import { checkPreviewSize, type MeshReply, type MeshRequest } from './meshPreview'
 
 async function download({ url, sizeBytes }: MeshRequest) {
@@ -32,7 +32,16 @@ self.onmessage = async (event: MessageEvent<MeshRequest>) => {
   try {
     const data = await download(event.data)
     reply({ type: 'parsing' })
-    const mesh = parseMesh(event.data.format, data)
+    const { format } = event.data
+    let mesh
+    if (format === 'step') {
+      checkPreviewSize(data.byteLength)
+      // Loaded only for STEP files, so the 7 MB WASM runtime is never fetched for other formats.
+      const [{ loadOcct }, { stepPositions }] = await Promise.all([import('./occtLoader'), import('./stepGeometry')])
+      mesh = normalizeMesh(stepPositions(await loadOcct(), data), 'mm')
+    } else {
+      mesh = parseMesh(format, data)
+    }
     reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : [])])
   } catch (failure) {
     reply({ type: 'failed', message: failure instanceof Error ? failure.message : 'The mesh could not be loaded.' })

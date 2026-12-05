@@ -1,7 +1,8 @@
 export const MAX_PREVIEW_BYTES = 16 * 1024 * 1024
 export const MAX_TRIANGLES = 250_000
 
-export type MeshFormat = 'stl' | 'obj' | '3mf'
+export type MeshFormat = 'stl' | 'obj' | '3mf' | 'step'
+export type ParsedFormat = Exclude<MeshFormat, 'step'>
 export type MeshRequest = { url: string; sizeBytes: number; format: MeshFormat }
 export type ThreeMfInfo = {
   application: string | null
@@ -28,6 +29,7 @@ export function meshFormat(name: string): MeshFormat | undefined {
   const dot = name.lastIndexOf('.')
   if (dot === -1) return
   const suffix = name.slice(dot + 1).toLowerCase()
+  if (suffix === 'step' || suffix === 'stp') return 'step'
   return suffix === 'stl' || suffix === 'obj' || suffix === '3mf' ? suffix : undefined
 }
 
