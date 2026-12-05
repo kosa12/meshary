@@ -1,0 +1,39 @@
+body {
+  margin: 0;
+  font: 1rem/1.5 system-ui, sans-serif;
+  color: #24292c;
+  background: #f7f8f6;
+}
+
+main {
+  max-width: 32rem;
+  margin: 4rem auto;
+  padding: 0 1.25rem;
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+label, input {
+  display: block;
+}
+
+input, button {
+  padding: 0.5rem;
+  font: inherit;
+}
+
+input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+form button {
+  justify-self: start;
+}
+
+[role="alert"] {
+  color: #8d2424;
+}

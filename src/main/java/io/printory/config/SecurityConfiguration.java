@@ -1,0 +1,86 @@
+package io.printory.config;
+
+import io.printory.exception.AuthenticationRequiredException;
+import io.printory.exception.CsrfValidationException;
+import io.printory.exception.ForbiddenOperationException;
+import io.printory.exception.InvalidCredentialsException;
+import io.printory.exception.TooManyRequestsException;
+import io.printory.exception.UnexpectedServerException;
+import io.printory.service.AuthAccounts;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+@Configuration(proxyBeanMethods = false)
+class SecurityConfiguration {
+
+    private static final String LOGIN = "/api/v1/auth/login";
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
+        var loginMatcher = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN);
+        var attempts = new LoginAttempts(System::nanoTime);
+
+        return http
+                .authorizeHttpRequests(rules -> rules
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health",
+                                "/api/v1/setup", "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/setup", LOGIN).permitAll()
+                        .requestMatchers("/actuator/**").denyAll()
+                        .anyRequest().authenticated())
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint((request, response, failure) ->
+                                errors.resolveException(request, response, null, new AuthenticationRequiredException()))
+                        .accessDeniedHandler((request, response, failure) -> errors.resolveException(request, response, null,
+                                failure instanceof CsrfException ? new CsrfValidationException() : new ForbiddenOperationException())))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .formLogin(login -> login.loginPage("/").loginProcessingUrl(LOGIN)
+                        .successHandler((request, response, auth) -> response.setStatus(204))
+                        .failureHandler((request, response, failure) -> errors.resolveException(request, response, null,
+                                failure instanceof AuthenticationServiceException
+                                        ? new UnexpectedServerException(failure) : new InvalidCredentialsException())))
+                .logout(logout -> logout.logoutUrl("/api/v1/auth/logout").deleteCookies("JSESSIONID")
+                        .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
+                .addFilterBefore((request, response, chain) -> {
+                    var httpRequest = (HttpServletRequest) request;
+                    var httpResponse = (HttpServletResponse) response;
+                    if (loginMatcher.matches(httpRequest)) {
+                        if (!AuthAccounts.validUsername(request.getParameter("username"))
+                                || !AuthAccounts.validLoginPassword(request.getParameter("password"))) {
+                            errors.resolveException(httpRequest, httpResponse, null, new InvalidCredentialsException());
+                            return;
+                        }
+                        if (!attempts.admit()) {
+                            httpResponse.setHeader("Retry-After", Long.toString(LoginAttempts.WINDOW.toSeconds()));
+                            errors.resolveException(httpRequest, httpResponse, null, new TooManyRequestsException());
+                            return;
+                        }
+                    }
+                    chain.doFilter(request, response);
+                }, UsernamePasswordAuthenticationFilter.class)
+                .build();
+    }
+
+}
