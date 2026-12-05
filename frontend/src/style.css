@@ -71,16 +71,60 @@ details form {
   overflow-wrap: anywhere;
 }
 
-.storage-overview {
+.storage-overview, .mesh-measurements {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.35rem 1rem;
 }
 
-.storage-overview dd {
+.storage-overview dd, .mesh-measurements dd {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.mesh-viewport {
+  margin-top: 0.75rem;
+  background: #e8edeb;
+  padding: 0.5rem;
+}
+
+.mesh-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+  align-items: center;
+}
+
+.mesh-toolbar label {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.mesh-toolbar input {
+  width: auto;
+  padding: 0;
+}
+
+.mesh-help {
+  margin: 0.5rem 0;
+  font-size: 0.875rem;
+}
+
+.mesh-canvas {
+  min-height: 15rem;
+  height: min(60vw, 23rem);
+  background: #182630;
+}
+
+.mesh-viewport:fullscreen {
+  display: flex;
+  flex-direction: column;
+}
+
+.mesh-viewport:fullscreen .mesh-canvas {
+  flex: 1;
 }
 
 [role="alert"] {

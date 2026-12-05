@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, csrfHeader, requireSuccess } from './authApi'
+import { meshFormat, type MeshFormat } from './viewer/meshPreview'
+import { PreviewBoundary } from './viewer/PreviewBoundary'
+
+const MeshViewer = lazy(() => import('./viewer/MeshViewer'))
 
 const fileKinds = { MESH: 'Mesh', CAD: 'CAD', PROJECT: 'Slicer project', DOCUMENT: 'Document', IMAGE: 'Image' }
 type DraftFile = { id: string; path: string; sizeBytes: number; kind: keyof typeof fileKinds }
@@ -58,6 +62,7 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+  const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
 
   async function load(signal?: AbortSignal) {
@@ -170,13 +175,27 @@ export function DraftFiles({ modelId, draftId, close, refreshSession }: {
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
       {!loading && files?.length === 0 && <p>No files in this draft.</p>}
       {files && files.length > 0 && <ul aria-label="Stored files">
-        {files.map((file) => (
-          <li key={file.id}>
-            <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>{' '}
-            <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>
-          </li>
-        ))}
+        {files.map((file) => {
+          const format = file.kind === 'MESH' ? meshFormat(file.path) : undefined
+          return (
+            <li key={file.id}>
+              <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>{' '}
+              <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>{' '}
+              {format && <button type="button" aria-label={`Preview ${file.path}`}
+                onClick={() => setPreview({ ...file, format })}>Preview</button>}
+            </li>
+          )
+        })}
       </ul>}
+      {preview && <section aria-label={`Preview of ${preview.path}`}>
+        <h5 className="file-path">{preview.path}</h5>
+        <button type="button" onClick={() => setPreview(null)}>Close preview</button>
+        <PreviewBoundary key={preview.id}>
+          <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
+            <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format} />
+          </Suspense>
+        </PreviewBoundary>
+      </section>}
       <button type="button" disabled={running} onClick={close}>Close files</button>
     </section>
   )

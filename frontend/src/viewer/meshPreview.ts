@@ -1,0 +1,27 @@
+export const MAX_PREVIEW_BYTES = 16 * 1024 * 1024
+export const MAX_TRIANGLES = 250_000
+
+export type MeshFormat = 'stl' | 'obj'
+export type MeshRequest = { url: string; sizeBytes: number; format: MeshFormat }
+export type MeshData = {
+  positions: Float32Array<ArrayBuffer>
+  dimensions: [number, number, number]
+  radius: number
+  triangles: number
+}
+export type MeshReply =
+  | { type: 'parsing' }
+  | { type: 'ready'; mesh: MeshData }
+  | { type: 'failed'; message: string }
+
+export function meshFormat(name: string): MeshFormat | undefined {
+  const dot = name.lastIndexOf('.')
+  if (dot === -1) return
+  const suffix = name.slice(dot + 1).toLowerCase()
+  return suffix === 'stl' || suffix === 'obj' ? suffix : undefined
+}
+
+export function checkPreviewSize(sizeBytes: number) {
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1) throw new Error('This file is empty or has an invalid size.')
+  if (sizeBytes > MAX_PREVIEW_BYTES) throw new Error('This file exceeds the 16 MiB preview limit.')
+}
