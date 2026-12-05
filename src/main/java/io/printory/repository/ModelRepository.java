@@ -93,6 +93,6 @@ public class ModelRepository {
     private static LibraryModel view(String id, String title, String description, String author, String sourceUrl,
             String license, long createdAt, long updatedAt, String draftId) {
         return new LibraryModel(UUID.fromString(id), title, description, author, sourceUrl, license, createdAt, updatedAt,
-                draftId == null ? null : UUID.fromString(draftId), null);
+                draftId == null ? null : UUID.fromString(draftId), null, List.of(), List.of());
     }
 }

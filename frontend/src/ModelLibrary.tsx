@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from './authApi'
+import { LabelChips, LabelManager, ModelLabels, type LabelRef } from './Labels'
 import { DraftFiles } from './DraftFiles'
 
 type LibraryModel = {
@@ -12,6 +13,8 @@ type LibraryModel = {
   updatedAt: number
   draftId: string | null
   thumbnailUpdatedAt: number | null
+  collections: LabelRef[]
+  tags: LabelRef[]
 }
 
 type ModelPage = { items: LibraryModel[]; hasMore: boolean }
@@ -32,6 +35,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [page, setPage] = useState(0)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [openFiles, setOpenFiles] = useState<string | null>(null)
+  const [openLabels, setOpenLabels] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -108,11 +112,19 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
     }
   }
 
+  async function reloadModel(id: string) {
+    const response = await fetch(`${api}/models/${id}`)
+    if (response.status === 401) return refreshSession()
+    await requireSuccess(response)
+    const updated = await response.json() as LibraryModel
+    setResults((current) => current && { ...current, items: current.items.map((entry) => entry.id === id ? updated : entry) })
+  }
+
   const model = editor?.model
   return (
     <section aria-labelledby="library-title">
       <h2 id="library-title">Your library</h2>
-      {!editor && <button type="button" disabled={busy || loading || openFiles !== null} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
+      {!editor && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
       {editor && (
         <form key={model?.id ?? 'new-model'} onSubmit={save}>
           <h3>{model ? 'Edit model' : 'New model'}</h3>
@@ -127,6 +139,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
           </div>
         </form>
       )}
+      {!editor && <LabelManager refreshSession={refreshSession} changed={() => void load(page)} />}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Loading models…</p>}
@@ -139,17 +152,22 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
             <h3>{item.title}</h3>
           </div>
           {item.draftId && <p>Draft</p>}
+          <LabelChips collections={item.collections} tags={item.tags} />
           {item.description && <p className="model-description">{item.description}</p>}
           {item.author && <p>Author: {item.author}</p>}
           {item.license && <p>License: {item.license}</p>}
           {item.sourceUrl && <p><a href={item.sourceUrl} target="_blank" rel="noreferrer">Original source</a></p>}
           <p>Updated <time dateTime={new Date(item.updatedAt).toISOString()}>{new Date(item.updatedAt).toLocaleDateString()}</time></p>
           <div className="model-actions">
-            {item.draftId && openFiles !== item.id && <button type="button" disabled={busy || loading || editor !== null || openFiles !== null}
+            {item.draftId && openFiles !== item.id && <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null)}
               onClick={() => setOpenFiles(item.id)} aria-label={`Files for ${item.title}`}>Files</button>}
-            <button type="button" disabled={busy || loading || editor !== null || openFiles !== null} onClick={() => edit(item.id)} aria-label={`Edit ${item.title}`}>Edit</button>
-            <button type="button" disabled={busy || loading || editor !== null || openFiles !== null} onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>Delete</button>
+            <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null)}
+              onClick={() => setOpenLabels(item.id)} aria-label={`Organize ${item.title}`}>Organize</button>
+            <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null)} onClick={() => edit(item.id)} aria-label={`Edit ${item.title}`}>Edit</button>
+            <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null)} onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>Delete</button>
           </div>
+          {openLabels === item.id && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
+            tags={item.tags} refreshSession={refreshSession} changed={() => reloadModel(item.id)} close={() => setOpenLabels(null)} />}
           {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId}
             refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }}
             thumbnailSaved={(version) => setResults((current) => current && {
@@ -160,8 +178,8 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
       ))}
       {(page > 0 || results?.hasMore) && (
         <nav className="model-actions" aria-label="Library pages">
-          <button type="button" disabled={busy || loading || editor !== null || openFiles !== null || page === 0} onClick={() => load(page - 1)}>Previous</button>
-          <button type="button" disabled={busy || loading || editor !== null || openFiles !== null || !results?.hasMore} onClick={() => load(page + 1)}>Next</button>
+          <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null) || page === 0} onClick={() => load(page - 1)}>Previous</button>
+          <button type="button" disabled={busy || loading || editor !== null || (openFiles !== null || openLabels !== null) || !results?.hasMore} onClick={() => load(page + 1)}>Next</button>
         </nav>
       )}
     </section>

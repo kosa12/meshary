@@ -6,9 +6,11 @@ import io.printory.exception.ModelNotFoundException;
 import io.printory.model.LibraryModel;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
+import io.printory.repository.LabelRepository;
 import io.printory.repository.ModelRepository;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
@@ -20,18 +22,21 @@ public class ModelLibrary {
 
     private final ModelRepository models;
     private final ModelThumbnails thumbnails;
+    private final LabelRepository labels;
 
     public ModelPage list(UUID owner, int page, int size) {
         if (page < 0 || size < 1 || size > 50) {
             throw new InvalidPageException();
         }
         var entries = models.list(owner, (long) page * size, size + 1);
-        var cards = entries.stream().limit(size).map(model -> withThumbnail(owner, model)).toList();
+        var visible = entries.stream().limit(size).toList();
+        var memberships = labels.memberships(owner, visible.stream().map(LibraryModel::id).toList());
+        var cards = visible.stream().map(model -> withThumbnail(owner, withLabels(model, memberships))).toList();
         return new ModelPage(cards, entries.size() > size);
     }
 
     public LibraryModel get(UUID owner, UUID id) {
-        return withThumbnail(owner, models.find(owner, id).orElseThrow(ModelNotFoundException::new));
+        return decorate(owner, models.find(owner, id).orElseThrow(ModelNotFoundException::new));
     }
 
     public LibraryModel create(UUID owner, ModelMetadata input) {
@@ -39,7 +44,7 @@ public class ModelLibrary {
     }
 
     public LibraryModel update(UUID owner, UUID id, ModelMetadata input) {
-        return withThumbnail(owner, models.update(owner, id, validate(input)).orElseThrow(ModelNotFoundException::new));
+        return decorate(owner, models.update(owner, id, validate(input)).orElseThrow(ModelNotFoundException::new));
     }
 
     public void delete(UUID owner, UUID id) {
@@ -47,6 +52,15 @@ public class ModelLibrary {
             throw new ModelNotFoundException();
         }
         thumbnails.removeForDeletedModel(owner, id);
+    }
+
+    private LibraryModel decorate(UUID owner, LibraryModel model) {
+        return withThumbnail(owner, withLabels(model, labels.memberships(owner, List.of(model.id()))));
+    }
+
+    private static LibraryModel withLabels(LibraryModel model, java.util.Map<UUID, LabelRepository.Memberships> memberships) {
+        var found = memberships.get(model.id());
+        return found == null ? model : model.withLabels(found.collections(), found.tags());
     }
 
     private LibraryModel withThumbnail(UUID owner, LibraryModel model) {
