@@ -145,6 +145,8 @@
                                 <database>
                                     <name>org.jooq.meta.sqlite.SQLiteDatabase</name>
                                     <excludes>flyway_schema_history|sqlite_.*</excludes>
+                                    <!-- jOOQ parses each SQLite table in isolation when importing checks. -->
+                                    <includeCheckConstraints>false</includeCheckConstraints>
                                 </database>
                                 <target>
                                     <packageName>io.printory.database.generated</packageName>
