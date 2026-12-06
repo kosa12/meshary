@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, write } from '../../api/client'
+import { rememberSession } from '../../lib/sessionHint'
 import type { CurrentUser } from './types'
 
 export type Screen = 'loading' | 'setup' | 'login' | 'signed-in' | 'offline'
@@ -16,10 +17,12 @@ export function useSession() {
       const current = await fetch(`${api}/me`)
       if (current.ok) {
         setUser(await current.json() as CurrentUser)
+        rememberSession(true)
         setScreen('signed-in')
         return
       }
       if (current.status !== 401) throw new Error()
+      rememberSession(false)
       const setup = await fetch(`${api}/setup`)
       if (!setup.ok) throw new Error()
       const { required } = await setup.json() as { required: boolean }

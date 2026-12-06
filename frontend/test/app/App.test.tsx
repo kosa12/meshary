@@ -107,4 +107,25 @@ describe('AuthApp', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not contact Meshary. Try again.'))
     globalThis.fetch = original
   })
+
+  test('draws the app frame while checking a session this browser had, then the app', async () => {
+    localStorage.setItem('meshary-signed-in', '1')
+    let answer: (response: Response) => void = () => {}
+    installFetch(['GET', /\/me$/, () => new Promise<Response>((resolve) => { answer = resolve })] as unknown as Parameters<typeof installFetch>[0],
+      ...libraryRoutes)
+    const { container } = render(<AuthApp />)
+    expect(container.querySelector('.shell[aria-busy="true"]')).toBeTruthy()
+    expect(container.querySelector('.auth')).toBeNull()
+    answer(json(owner))
+    expect(await screen.findByText('owner')).toBeTruthy()
+    expect(localStorage.getItem('meshary-signed-in')).toBe('1')
+  })
+
+  test('shows no login card while checking for a browser that was not signed in, and forgets the hint when signed out', async () => {
+    localStorage.setItem('meshary-signed-in', '1')
+    installFetch(['GET', /\/me$/, () => problem(401, 'Sign in')], ['GET', /\/setup$/, () => ({ required: false })])
+    render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    expect(localStorage.getItem('meshary-signed-in')).toBeNull()
+  })
 })

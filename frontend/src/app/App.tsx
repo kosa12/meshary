@@ -10,6 +10,7 @@ import { About } from '../features/about/About'
 import { AdminOverview, Backups } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
 import { ModelLibrary } from '../features/library'
+import { hadSession } from '../lib/sessionHint'
 
 type View = 'library' | 'settings'
 
@@ -85,11 +86,17 @@ export function AuthApp() {
       </MeshColorContext.Provider>
     )
   }
+  if (screen === 'loading') {
+    // Draw the app frame at once when this browser was signed in, so the page does not jump from a login card to the app.
+    const checking = <p role="status" className="visually-hidden">Checking your session…</p>
+    return hadSession()
+      ? <div className="shell" aria-busy="true"><aside className="sidebar"><h1 className="wordmark"><Logo />Meshary</h1></aside><main className="page">{checking}</main></div>
+      : checking
+  }
   return (
     <main className="auth">
       <h1 className="wordmark"><Logo />Meshary</h1>
       <p className="tagline">A self-hosted library for your 3D-printable models.</p>
-      {screen === 'loading' && <p role="status">Checking your session…</p>}
       {screen === 'offline' && <p role="alert">Meshary is unavailable. <button onClick={refresh}>Retry</button></p>}
       {(setup || screen === 'login') && <CredentialsForm key={screen} setup={setup} busy={busy} onSubmit={submit} />}
       {error && <p role="alert">{error}</p>}
