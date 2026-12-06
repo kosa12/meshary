@@ -14,7 +14,7 @@ public record ModelFilter(@Nullable String match, @Nullable UUID collection, @Nu
 
     public static ModelFilter parse(String text, String collection, String tag, String format, boolean favorite, String sort) {
         var match = SearchQuery.parse(text);
-        var chosen = sort == null || sort.isBlank() ? (match == null ? Sort.UPDATED : Sort.RELEVANCE) : sort(sort);
+        var chosen = sort == null || sort.isBlank() ? (match == null ? Sort.CREATED : Sort.RELEVANCE) : sort(sort);
         if (chosen == Sort.RELEVANCE && match == null) {
             throw new InvalidFilterException("Sorting by relevance needs search text.");
         }

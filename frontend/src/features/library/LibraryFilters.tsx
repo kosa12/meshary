@@ -41,9 +41,9 @@ export function LibraryFilters({ filters, search, active, loading, collections, 
         </select></label>
       <label className="select"><span className="visually-hidden">Sort by</span>
         <select value={filters.sort} disabled={loading} onChange={(event) => onApply({ ...filters, sort: event.target.value })}>
-          <option value="">{filters.q ? 'Best match' : 'Recently updated'}</option>
-          <option value="created">Newest</option><option value="title">Title</option>
-          {filters.q && <option value="updated">Recently updated</option>}
+          <option value="">{filters.q ? 'Best match' : 'Newest'}</option>
+          {filters.q && <option value="created">Newest</option>}
+          <option value="updated">Recently updated</option><option value="title">Title</option>
         </select></label>
       <label className="toggle"><input type="checkbox" checked={filters.favorite} disabled={loading}
         onChange={(event) => onApply({ ...filters, favorite: event.target.checked })} /><Star size={14} aria-hidden="true" />Favorites only</label>

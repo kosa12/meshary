@@ -106,7 +106,7 @@ class ModelFilterTest extends HttpIntegrationTest {
             assertThat(titles(member, "sort=title")).containsExactly("Apple holder", "banana lamp", "cherry", "Zeta note");
             assertThat(titles(member, "sort=created")).containsExactly("Zeta note", "cherry", "Apple holder", "banana lamp");
             assertThat(titles(member, "sort=updated")).containsExactly("Zeta note", "banana lamp", "cherry", "Apple holder");
-            assertThat(titles(member, "")).containsExactly("Zeta note", "banana lamp", "cherry", "Apple holder");
+            assertThat(titles(member, "")).containsExactly("Zeta note", "cherry", "Apple holder", "banana lamp");
             assertThat(titles(member, "q=lamp&sort=title")).containsExactly("banana lamp", "Zeta note");
             assertThat(titles(member, "q=lamp")).containsExactly("banana lamp", "Zeta note");
             assertThat(titles(member, "q=lamp&sort=relevance")).containsExactly("banana lamp", "Zeta note");

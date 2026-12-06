@@ -13,9 +13,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ModelFilterParseTest {
 
     @Test
-    void defaultsToRecentlyUpdatedAndToRelevanceWhenSearching() {
+    void defaultsToNewestAndToRelevanceWhenSearching() {
         var plain = ModelFilter.parse(null, null, null, null, false, null);
-        assertThat(plain.sort()).isEqualTo(Sort.UPDATED);
+        assertThat(plain.sort()).isEqualTo(Sort.CREATED);
         assertThat(plain.match()).isNull();
         assertThat(plain.collection()).isNull();
         assertThat(plain.extensions()).isNull();
