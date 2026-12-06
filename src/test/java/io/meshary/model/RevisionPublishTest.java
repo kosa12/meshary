@@ -345,6 +345,9 @@ class RevisionPublishTest extends HttpIntegrationTest {
                     + firstFiles.get(0).path("id").asString());
             assertThat(download.statusCode()).isEqualTo(200);
             assertThat(download.body()).isEqualTo("alpha.stl");
+            // A published revision never changes, so the browser may cache it privately; drafts are never cached.
+            assertThat(download.headers().firstValue("Cache-Control").orElseThrow())
+                    .contains("private", "max-age=31536000", "immutable").doesNotContain("no-store");
             assertThat(download.headers().firstValue("Content-Disposition")).hasValueSatisfying(value -> assertThat(value).contains("alpha.stl"));
             assertThat(JSON.readTree(get(member, "/api/v1/models/" + id + "/revisions/" + second.path("id").asString() + "/files").body())).hasSize(2);
 

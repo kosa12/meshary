@@ -72,6 +72,7 @@ class PersistentSignInTest extends HttpIntegrationTest {
 
             // Signing out forgets the token, in this browser and on the server.
             var out = send(admin, post(LOGOUT, csrf(admin), ""));
+            assertThat(out.headers().firstValue("Clear-Site-Data")).contains("\"cache\"");
             assertThat(out.statusCode()).isEqualTo(204);
             assertThat(out.headers().allValues("Set-Cookie")).anyMatch(value -> value.startsWith(COOKIE + "=;"));
             assertProblem(withToken(anonymous, ME, token), 401, "authentication_required");

@@ -109,6 +109,9 @@ class SecurityConfiguration {
                         .addLogoutHandler((request, response, auth) -> {
                             signIns.revoke(SignInCookie.read(request));
                             signInCookie.clear(response);
+                            // Drops the browser's cached model files (see FileResponses.sendPublished); the browser
+                            // ignores this header on plain HTTP outside localhost.
+                            response.setHeader("Clear-Site-Data", "\"cache\"");
                         })
                         .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
                 .addFilterAfter(new SessionAccountFilter(accounts, signIns, signInCookie, errors), CsrfFilter.class)

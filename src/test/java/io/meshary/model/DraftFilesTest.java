@@ -90,6 +90,7 @@ class DraftFilesTest extends HttpIntegrationTest {
 
             var download = owner.send(request(folder + "/" + id).build(), HttpResponse.BodyHandlers.ofByteArray());
             assertThat(download.statusCode()).isEqualTo(200);
+            assertThat(download.headers().firstValue("Cache-Control")).contains("no-store");
             assertThat(download.headers().firstValue("Content-Disposition")).hasValueSatisfying(
                     header -> assertThat(header).startsWith("attachment;").contains("gear%20a.stl"));
             assertThat(download.headers().firstValue("Content-Type")).contains("application/octet-stream");
