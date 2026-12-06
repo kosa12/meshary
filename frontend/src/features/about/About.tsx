@@ -29,7 +29,7 @@ export function About() {
         <a className="settings-action" href={SOURCE} target="_blank" rel="noopener noreferrer">
           <Code size={16} aria-hidden="true" />Source code<ChevronRight size={16} aria-hidden="true" className="chevron" />
         </a>
-        <p className="settings-row"><span><Globe size={16} aria-hidden="true" /> Website</span><strong>Coming soon</strong></p>
+        <p className="settings-row"><span className="row-label"><Globe size={16} aria-hidden="true" />Website</span><strong>Coming soon</strong></p>
         <a className="settings-action" href={DONATE} target="_blank" rel="noopener noreferrer">
           <Heart size={16} aria-hidden="true" />Donate<ChevronRight size={16} aria-hidden="true" className="chevron" />
         </a>
