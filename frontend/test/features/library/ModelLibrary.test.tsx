@@ -250,4 +250,17 @@ describe('ModelLibrary', () => {
       globalThis.XMLHttpRequest = realXhr
     }
   })
+
+  test('shows the published revision, and no Files button once a model has no draft', async () => {
+    installFetch(...labels, ['GET', /\/models$/, () => page([
+      model({ id: 'a', title: 'Fresh', revision: null }),
+      model({ id: 'b', title: 'Released', revision: 3, draftId: null }),
+    ])])
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByRole('heading', { name: 'Released' })
+    expect(screen.getByText('Published r3')).toBeTruthy()
+    expect(screen.getByText('Draft')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Files for Fresh' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Files for Released' })).toBeNull()
+  })
 })

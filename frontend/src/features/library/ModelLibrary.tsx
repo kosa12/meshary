@@ -212,6 +212,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
             tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => setOpenLabels(null)} />}
           {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId}
             refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }}
+            published={() => { setOpenFiles(null); void load(page) }}
             thumbnailSaved={(version) => setResults((current) => current && {
               ...current,
               items: current.items.map((entry) => entry.id === item.id ? { ...entry, thumbnailUpdatedAt: version } : entry),

@@ -6,7 +6,7 @@ import { FakeXhr } from '../../support/fakeXhr'
 import { empty, installFetch, json, problem } from '../../support/fakeApi'
 
 const noRefresh = async () => {}
-const props = { modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {} }
+const props = { modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {}, published: () => {} }
 
 const stored = (overrides: Record<string, unknown> = {}) => ({
   id: 'f1', path: 'parts/gear.stl', sizeBytes: 2048, kind: 'MESH', createdAt: 1_700_000_000_000, format: 'stl',

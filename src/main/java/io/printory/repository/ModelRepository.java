@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.exception.IntegrityConstraintViolationException;
-import org.jooq.Record9;
+import org.jooq.Record10;
 import org.jooq.Records;
 import org.jooq.SelectConditionStep;
 import org.springframework.stereotype.Repository;
@@ -190,17 +190,19 @@ public class ModelRepository {
         return byOwner(sql, owner).and(MODELS.ID.eq(id.toString())).fetchOptional(Records.mapping(ModelRepository::view));
     }
 
-    private static SelectConditionStep<Record9<String, String, String, String, String, String, Long, Long, String>>
+    private static SelectConditionStep<Record10<String, String, String, String, String, String, Long, Long, String, Integer>>
             byOwner(DSLContext sql, UUID owner) {
+        var current = REVISIONS.as("current_revision");
         return sql.select(MODELS.ID, MODELS.TITLE, MODELS.DESCRIPTION, MODELS.AUTHOR, MODELS.SOURCE_URL, MODELS.LICENSE,
-                        MODELS.CREATED_AT, MODELS.UPDATED_AT, REVISIONS.ID)
+                        MODELS.CREATED_AT, MODELS.UPDATED_AT, REVISIONS.ID, current.SEQUENCE)
                 .from(MODELS).leftJoin(REVISIONS).on(REVISIONS.MODEL_ID.eq(MODELS.ID).and(REVISIONS.STATE.eq(DRAFT)))
+                .leftJoin(current).on(current.ID.eq(MODELS.CURRENT_REVISION_ID))
                 .where(MODELS.OWNER_ID.eq(owner.toString()));
     }
 
     private static LibraryModel view(String id, String title, String description, String author, String sourceUrl,
-            String license, long createdAt, long updatedAt, String draftId) {
+            String license, long createdAt, long updatedAt, String draftId, Integer revision) {
         return new LibraryModel(UUID.fromString(id), title, description, author, sourceUrl, license, createdAt, updatedAt,
-                draftId == null ? null : UUID.fromString(draftId), null, List.of(), List.of(), false);
+                draftId == null ? null : UUID.fromString(draftId), null, List.of(), List.of(), false, revision);
     }
 }

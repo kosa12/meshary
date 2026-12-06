@@ -24,7 +24,8 @@ export function ModelCard({ item, disabled, selected, onSelect, filesOpen, onFil
         <ModelThumbnail model={item} />
         <h3>{item.title}</h3>
       </div>
-      {item.draftId && <p>Draft</p>}
+      {item.revision !== null && <p>Published r{item.revision}</p>}
+      {item.draftId && <p>{item.revision === null ? 'Draft' : 'New draft'}</p>}
       <LabelChips collections={item.collections} tags={item.tags} />
       {item.description && <p className="model-description">{item.description}</p>}
       {item.author && <p>Author: {item.author}</p>}

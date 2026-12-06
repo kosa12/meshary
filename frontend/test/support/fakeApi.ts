@@ -39,7 +39,7 @@ export function installFetch(...routes: Array<[string, RegExp, Handler]>) {
 
 export const model = (overrides: Record<string, unknown> = {}) => ({
   id: 'm1', title: 'Gear', description: null, author: null, sourceUrl: null, license: null, updatedAt: 1,
-  draftId: 'd1', thumbnailUpdatedAt: null, collections: [], tags: [], favorite: false, ...overrides,
+  draftId: 'd1', thumbnailUpdatedAt: null, collections: [], tags: [], favorite: false, revision: null, ...overrides,
 })
 
 export const page = (items: unknown[], hasMore = false) => ({ items, hasMore })

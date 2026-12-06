@@ -19,7 +19,7 @@ mock.module('../../../src/features/viewer/MeshViewer', () => ({
 const { DraftFiles } = await import('../../../src/features/files')
 
 const file = { id: 'f1', path: 'gear.stl', sizeBytes: 100, kind: 'MESH', createdAt: 1, format: 'stl', sha256: 'cd'.repeat(32), metadata: null }
-const props = { modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: async () => {}, thumbnailSaved: () => {} }
+const props = { modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: async () => {}, thumbnailSaved: () => {}, published: () => {} }
 
 describe('DraftFiles preview', () => {
   test('opens the viewer for a mesh, stores reported details and captured thumbnails, then closes it', async () => {

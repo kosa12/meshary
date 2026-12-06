@@ -3,6 +3,7 @@ import { api, csrfHeader, requireSuccess } from '../../api/client'
 import { uuidV7 } from '../../lib/uuidV7'
 import type { ExtractionReport, MeshFormat } from '../viewer/meshPreview'
 import { PreviewBoundary } from '../viewer/PreviewBoundary'
+import { PublishForm } from './PublishForm'
 import { StoredFileList } from './StoredFileList'
 import { UploadList } from './UploadList'
 import type { DraftFile, FileMetadata, PendingFile, UploadItem } from './types'
@@ -11,12 +12,13 @@ import { upload } from './upload'
 
 const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
-export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved }: {
+export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved, published }: {
   modelId: string
   draftId: string
   close: () => void
   refreshSession: () => Promise<void>
   thumbnailSaved: (version: number) => void
+  published: () => void
 }) {
   const base = `${api}/models/${modelId}/drafts/${draftId}/files`
   const [files, setFiles] = useState<DraftFile[] | null>(null)
@@ -187,6 +189,8 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
       {metadataError && <p role="alert">{metadataError}</p>}
       {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
       {thumbnailFeedback && <p role={thumbnailFeedback.error ? 'alert' : 'status'}>{thumbnailFeedback.message}</p>}
+      <PublishForm modelId={modelId} draftId={draftId} disabled={running || loading || thumbnailBusy}
+        hasFiles={(files?.length ?? 0) > 0} published={published} refreshSession={refreshSession} />
       <button type="button" disabled={running || thumbnailBusy} onClick={close}>Close files</button>
     </section>
   )

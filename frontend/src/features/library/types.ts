@@ -13,6 +13,7 @@ export type LibraryModel = {
   collections: LabelRef[]
   tags: LabelRef[]
   favorite: boolean
+  revision: number | null
 }
 
 export type ModelPage = { items: LibraryModel[]; hasMore: boolean }
