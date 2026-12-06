@@ -8,10 +8,10 @@ export function AuthApp() {
   const setup = screen === 'setup'
   return (
     <main>
-      <h1>Printory</h1>
+      <h1>Meshary</h1>
       <p>A self-hosted library for your 3D-printable models.</p>
       {screen === 'loading' && <p role="status">Checking your session…</p>}
-      {screen === 'offline' && <p role="alert">Printory is unavailable. <button onClick={refresh}>Retry</button></p>}
+      {screen === 'offline' && <p role="alert">Meshary is unavailable. <button onClick={refresh}>Retry</button></p>}
       {(setup || screen === 'login') && <CredentialsForm key={screen} setup={setup} busy={busy} onSubmit={submit} />}
       {screen === 'signed-in' && user && (
         <>

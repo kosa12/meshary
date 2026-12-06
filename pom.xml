@@ -11,14 +11,14 @@
         <relativePath/>
     </parent>
 
-    <groupId>io.printory</groupId>
-    <artifactId>Printory</artifactId>
+    <groupId>io.meshary</groupId>
+    <artifactId>Meshary</artifactId>
     <version>1.0-SNAPSHOT</version>
 
     <properties>
         <java.version>25</java.version>
         <codegen.database.dir>${project.build.directory}/jooq-codegen</codegen.database.dir>
-        <codegen.database.url>jdbc:sqlite:${codegen.database.dir}/printory.db</codegen.database.url>
+        <codegen.database.url>jdbc:sqlite:${codegen.database.dir}/meshary.db</codegen.database.url>
     </properties>
 
     <dependencies>
@@ -154,7 +154,7 @@
                                     <includeCheckConstraints>false</includeCheckConstraints>
                                 </database>
                                 <target>
-                                    <packageName>io.printory.database.generated</packageName>
+                                    <packageName>io.meshary.database.generated</packageName>
                                     <directory>${project.build.directory}/generated-sources/jooq</directory>
                                 </target>
                             </generator>

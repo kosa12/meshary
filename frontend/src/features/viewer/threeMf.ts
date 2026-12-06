@@ -52,7 +52,7 @@ function readXml(bytes: Uint8Array) {
   } catch {
     throw fail('The 3MF contains invalid XML text.')
   }
-  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw fail('The 3MF uses an XML declaration that Printory does not accept.')
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw fail('The 3MF uses an XML declaration that Meshary does not accept.')
   return text.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<\?[\s\S]*?\?>/g, '')
 }
 

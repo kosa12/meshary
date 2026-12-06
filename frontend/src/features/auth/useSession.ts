@@ -52,7 +52,7 @@ export function useSession() {
         setError('The request failed. Try again.')
       }
     } catch {
-      setError('Could not contact Printory. Try again.')
+      setError('Could not contact Meshary. Try again.')
     } finally {
       setBusy(false)
     }

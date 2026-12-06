@@ -79,7 +79,7 @@ describe('AuthApp', () => {
     expect(screen.getByRole('heading', { name: 'Your library' })).toBeTruthy()
   })
 
-  test('says Printory is unavailable and recovers on retry', async () => {
+  test('says Meshary is unavailable and recovers on retry', async () => {
     let up = false
     installFetch(
       ['GET', /\/me$/, () => up ? member : problem(503, 'down')],
@@ -87,7 +87,7 @@ describe('AuthApp', () => {
     )
     const user = userEvent.setup()
     render(<AuthApp />)
-    expect((await screen.findByRole('alert')).textContent).toContain('Printory is unavailable')
+    expect((await screen.findByRole('alert')).textContent).toContain('Meshary is unavailable')
     up = true
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('member')).toBeTruthy()
@@ -103,7 +103,7 @@ describe('AuthApp', () => {
     await user.type(screen.getByLabelText('Username'), 'member')
     await user.type(screen.getByLabelText('Password'), 'whatever-password')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not contact Printory. Try again.'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not contact Meshary. Try again.'))
     globalThis.fetch = original
   })
 })

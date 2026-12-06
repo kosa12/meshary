@@ -1,7 +1,7 @@
-printory:
-  data-dir: ${PRINTORY_DATA_DIR:/data}
+meshary:
+  data-dir: ${MESHARY_DATA_DIR:/data}
   storage:
-    max-blob-bytes: ${PRINTORY_MAX_BLOB_BYTES:268435456}
+    max-blob-bytes: ${MESHARY_MAX_BLOB_BYTES:268435456}
 
 spring:
   jooq:

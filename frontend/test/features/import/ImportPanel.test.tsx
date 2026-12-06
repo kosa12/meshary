@@ -39,7 +39,7 @@ function server(options: { failTitle?: string; unauthorized?: boolean } = {}) {
   return calls
 }
 
-const uploads = () => FakeXhr.instances.map((xhr) => ({ url: xhr.url, path: decodeURIComponent(xhr.headers['x-printory-path']) }))
+const uploads = () => FakeXhr.instances.map((xhr) => ({ url: xhr.url, path: decodeURIComponent(xhr.headers['x-meshary-path']) }))
 const modelPosts = (calls: Call[]) => calls.filter((call) => call.method === 'POST' && call.path === '/api/v1/models')
 
 describe('ImportPanel', () => {

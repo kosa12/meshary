@@ -20,7 +20,7 @@ export async function upload(base: string, item: PendingFile, signal: AbortSigna
     request.open('PUT', `${base}/${item.id}`)
     request.responseType = 'json'
     for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
-    request.setRequestHeader('X-Printory-Path', encodeURIComponent(item.path))
+    request.setRequestHeader('X-Meshary-Path', encodeURIComponent(item.path))
     const body = new FormData()
     body.append('file', item.file, 'upload')
     signal.addEventListener('abort', cancel, { once: true })

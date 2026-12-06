@@ -53,7 +53,7 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
       {error && <p role="alert">{error}</p>}
       {overview && library && (
         <dl className="storage-overview">
-          <dt>Printory version</dt><dd>{overview.version}</dd>
+          <dt>Meshary version</dt><dd>{overview.version}</dd>
           <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
           <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
           <dt>Accounts</dt><dd>{library.accounts.toLocaleString()}</dd>

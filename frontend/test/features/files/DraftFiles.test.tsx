@@ -87,7 +87,7 @@ describe('DraftFiles', () => {
     pick('Choose files', new File(['solid'], 'gear.stl'), new File(['v 0 0 0'], 'cube.obj'))
     expect(await screen.findByRole('link', { name: 'parts/gear.stl' })).toBeTruthy()
     expect(FakeXhr.instances.map((xhr) => xhr.method)).toEqual(['PUT', 'PUT'])
-    expect(FakeXhr.instances.map((xhr) => decodeURIComponent(xhr.headers['x-printory-path']))).toEqual(['gear.stl', 'cube.obj'])
+    expect(FakeXhr.instances.map((xhr) => decodeURIComponent(xhr.headers['x-meshary-path']))).toEqual(['gear.stl', 'cube.obj'])
     expect(FakeXhr.instances[0].headers['x-csrf-token']).toBe('token')
     expect(FakeXhr.instances[0].url).toMatch(/\/api\/v1\/models\/m1\/drafts\/d1\/files\/[0-9a-f-]{36}$/)
     expect(FakeXhr.instances[0].body!.get('file')).toBeInstanceOf(File)
@@ -141,7 +141,7 @@ describe('DraftFiles', () => {
     const dropped = new File(['x'], 'dropped.stl')
     fireEvent.drop(screen.getByRole('region', { name: 'Draft files' }), { dataTransfer: { files: [dropped] } })
     expect(await screen.findByText('Uploaded')).toBeTruthy()
-    expect(decodeURIComponent(FakeXhr.instances[0].headers['x-printory-path'])).toBe('dropped.stl')
+    expect(decodeURIComponent(FakeXhr.instances[0].headers['x-meshary-path'])).toBe('dropped.stl')
   })
 
   test('saves a chosen thumbnail and reports its version', async () => {
