@@ -65,4 +65,38 @@ describe('Backups', () => {
     render(<Backups refreshSession={noRefresh} />)
     expect((await screen.findByRole('alert')).textContent).toContain('missing or damaged')
   })
+
+  test('turns on a schedule with a cron expression and a retention count', async () => {
+    const scheduled = {
+      ...configured,
+      schedule: { enabled: true, cron: '0 3 * * *', keep: 5, nextRun: '2026-12-07T03:00:00Z', timeZone: 'UTC' },
+    }
+    const calls = installFetch(['GET', /\/admin\/backups$/, () => ({ ...configured, schedule: { enabled: false, cron: null, keep: null, nextRun: null, timeZone: 'UTC' } })],
+      ['PUT', /\/admin\/backups\/schedule$/, () => scheduled])
+    const user = userEvent.setup()
+    render(<Backups refreshSession={noRefresh} />)
+    expect(await screen.findByText('Off')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Schedule and retention/ }))
+    const dialog = within(document.querySelector('dialog')!)
+    await user.click(dialog.getByRole('checkbox', { name: 'Back up automatically' }))
+    await user.type(dialog.getByLabelText('Cron expression'), '0 3 * * *')
+    await user.type(dialog.getByLabelText('Keep the newest'), '5')
+    await user.click(dialog.getByRole('button', { name: 'Save schedule' }))
+    expect((await screen.findByRole('status')).textContent).toBe('Backup schedule saved.')
+    expect(calls.at(-1)!.body).toBe('enabled=true&cron=0+3+*+*+*&keep=5')
+    expect(await screen.findByText(/0 3 \* \* \*, next .*\(UTC\)/)).toBeTruthy()
+    expect(screen.getByText('The newest 5')).toBeTruthy()
+  })
+
+  test('shows the server\'s reason when the schedule is refused', async () => {
+    installFetch(['GET', /\/admin\/backups$/, () => configured],
+      ['PUT', /\/admin\/backups\/schedule$/, () => problem(400, 'Backups must be at least 15 minutes apart.')])
+    const user = userEvent.setup()
+    render(<Backups refreshSession={noRefresh} />)
+    await user.click(await screen.findByRole('button', { name: /Schedule and retention/ }))
+    const dialog = within(document.querySelector('dialog')!)
+    await user.type(dialog.getByLabelText('Cron expression'), '* * * * *')
+    await user.click(dialog.getByRole('button', { name: 'Save schedule' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Backups must be at least 15 minutes apart.')
+  })
 })

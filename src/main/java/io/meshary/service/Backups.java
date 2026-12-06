@@ -55,6 +55,7 @@ public class Backups {
     static final String SETTING = "backup.directory";
     static final String FOLDER = "meshary";
     static final String PREFIX = "meshary-backup-";
+    static final String KEEP = "backup.keep";
     private static final String PARTIAL = ".partial";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
     private static final JsonMapper JSON = new JsonMapper();
@@ -89,12 +90,12 @@ public class Backups {
     public BackupStatus status() {
         var chosen = settings.find(SETTING).orElse(null);
         if (chosen == null) {
-            return new BackupStatus(null, null, running.get(), last, List.of());
+            return new BackupStatus(null, null, running.get(), last, List.of(), null);
         }
         try {
-            return new BackupStatus(chosen, null, running.get(), last, list(validate(chosen, false)));
+            return new BackupStatus(chosen, null, running.get(), last, list(validate(chosen, false)), null);
         } catch (InvalidBackupDirectoryException problem) {
-            return new BackupStatus(chosen, problem.getMessage(), running.get(), last, List.of());
+            return new BackupStatus(chosen, problem.getMessage(), running.get(), last, List.of(), null);
         }
     }
 
@@ -118,13 +119,41 @@ public class Backups {
             throw new BackupRunningException();
         }
         log.info("Backup started by administrator: actor={}", actor);
+        run(root, "Backup");
+    }
+
+    /** Starts the scheduled backup; returns false (and remembers why) when it cannot run now. */
+    boolean startScheduled() {
+        Path root;
+        try {
+            root = validate(settings.find(SETTING).orElseThrow(BackupNotConfiguredException::new), false);
+        } catch (InvalidBackupDirectoryException | BackupNotConfiguredException problem) {
+            last = new Outcome(Instant.now().toString(), false, "The scheduled backup could not start: " + problem.getMessage());
+            log.warn("Scheduled backup could not start: {}", problem.getMessage());
+            return false;
+        }
+        if (!running.compareAndSet(false, true)) {
+            log.warn("Scheduled backup skipped: another backup is still running");
+            return false;
+        }
+        log.info("Scheduled backup started");
+        run(root, "Scheduled backup");
+        return true;
+    }
+
+    private void run(Path root, String label) {
         worker.execute(() -> {
             try {
                 var made = create(root);
-                last = new Outcome(Instant.now().toString(), true, made.problemFiles() == 0
-                        ? "Backup complete: " + made.files() + " files."
-                        : "Backup finished, but " + made.problemFiles() + " files were missing or damaged and are not in it.");
-                log.info("Backup finished: name={} files={} problemFiles={}", made.name(), made.files(), made.problemFiles());
+                var message = made.problemFiles() == 0
+                        ? label + " complete: " + made.files() + " files."
+                        : label + " finished, but " + made.problemFiles() + " files were missing or damaged and are not in it.";
+                // Old backups are only removed after a complete one, so a damaged run never costs you the good ones.
+                var removed = made.problemFiles() == 0 ? prune(root, made.name()) : 0;
+                last = new Outcome(Instant.now().toString(), true,
+                        removed == 0 ? message : message + " Removed " + removed + " older backups.");
+                log.info("Backup finished: name={} files={} problemFiles={} removed={}", made.name(), made.files(),
+                        made.problemFiles(), removed);
             } catch (IOException | RuntimeException failure) {
                 last = new Outcome(Instant.now().toString(), false, "The backup failed. Check the folder and free space.");
                 log.error("Backup failed ({})", failure.getClass().getName(), failure);
@@ -291,6 +320,26 @@ public class Backups {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /** The number of newest backups to keep, or null to keep them all. */
+    public @Nullable Integer keep() {
+        return settings.find(KEEP).map(Integer::valueOf).orElse(null);
+    }
+
+    /** Removes complete backups beyond the newest {@code keep}; the one just made is never among them. */
+    private int prune(Path root, String justMade) {
+        var keep = keep();
+        if (keep == null) {
+            return 0;
+        }
+        var removed = 0;
+        var old = list(root).stream().skip(keep).filter(info -> !info.name().equals(justMade)).toList();
+        for (var backup : old) {
+            deleteTree(root.resolve(backup.name()));
+            removed++;
+        }
+        return removed;
     }
 
     /** Complete backups, newest first. */

@@ -89,6 +89,13 @@ thumbnails and a `manifest.json`. A backup is built under a temporary name and r
 never listed. Files that did not change since the previous backup are hard-linked, so extra backups on the same disk take little
 extra space; delete an old backup folder whenever you like.
 
+Backups can run by themselves. In **Settings → Backups → Schedule and retention**, switch on **Back up automatically** and enter a
+cron expression: minute, hour, day of month, month, day of week. For example `0 3 * * *` is every day at 03:00, `30 2 * * 0` every
+Sunday at 02:30, and `@daily` is midnight. Scheduled backups are off until you turn them on. Times use the server's time zone, which is
+UTC in Docker unless you set the `TZ` environment variable (for example `TZ: Europe/Budapest`). Backups must be at least 15 minutes
+apart, and a run missed while Meshary was stopped is not made up. **Keep the newest** deletes older complete backups after each new
+one (leave it empty to keep everything); a backup that had to leave files out never deletes older ones.
+
 A backup on the same disk as your data does not protect you from that disk failing. Replace the `meshary-backups` volume with a folder
 on another disk, for example `/mnt/backup-disk/meshary:/backups`, which must exist and be writable by user id **10001**.
 
@@ -149,7 +156,7 @@ hour ago.
 
 Planned, in no fixed order:
 
-- **Backups, next steps:** scheduled backups that keep the last few, and a verified, guided restore.
+- **Guided restore:** restoring a backup from the app with a check that it is complete, instead of copying folders by hand.
 - **ARM64 image:** a build for Raspberry Pi and Apple-silicon machines, next to the AMD64 one.
 - **Resource measurements:** memory use under heavy uploads and previews, to confirm the 512 MiB budget.
 - **Your devices:** a list of the places you are signed in, with the option to sign one out.
