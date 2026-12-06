@@ -1,7 +1,8 @@
 import { Toast } from '../components/Toast'
 import { useState } from 'react'
-import { Boxes, HardDrive, LogOut, Settings, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, HardDrive, LogOut, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { AccountSettings } from '../features/accounts'
+import { UploadSettings } from '../features/admin/UploadSettings'
 import { AdminOverview } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
 import { ModelLibrary } from '../features/library'
@@ -20,6 +21,7 @@ export function AuthApp() {
     const sections: Array<{ id: string; label: string; Icon: LucideIcon }> = [
       { id: 'settings-account', label: 'Account', Icon: UserRound },
       { id: 'settings-users', label: 'Users', Icon: Users },
+      { id: 'settings-uploads', label: 'Uploads', Icon: SlidersHorizontal },
       { id: 'settings-storage', label: 'Storage', Icon: HardDrive },
     ]
     // Panels stay mounted (hidden) so the library keeps its page, filters and open panels while you visit settings.
@@ -62,6 +64,7 @@ export function AuthApp() {
             )}
             <div className="settings-body">
               <AccountSettings user={user} refreshSession={refresh} />
+              {user.role === 'ADMIN' && <UploadSettings refreshSession={refresh} />}
               {user.role === 'ADMIN' && <AdminOverview refreshSession={refresh} />}
             </div>
           </div>

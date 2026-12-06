@@ -5,16 +5,21 @@ import java.net.http.HttpResponse;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AccountPasswordTest extends HttpIntegrationTest {
 
+    private static final tools.jackson.databind.json.JsonMapper JSON = new tools.jackson.databind.json.JsonMapper();
     private static final String LOGIN = "/api/v1/auth/login";
     private static final String CHANGE = "/api/v1/me/password";
 
     @Test
-    void concurrentChangesAcceptOnlyOneCurrentPasswordAndRevokeBothSessions() throws Exception {
+    void concurrentChangesAcceptOnlyOneCurrentPasswordAndRevokeBothSessions(CapturedOutput output) throws Exception {
         try (var first = browser(); var second = browser()) {
             assertThat(send(first, post(SETUP, csrf(first), CREDENTIALS)).statusCode()).isEqualTo(201);
             assertThat(send(first, post(LOGIN, csrf(first), CREDENTIALS)).statusCode()).isEqualTo(204);
@@ -40,6 +45,9 @@ class AccountPasswordTest extends HttpIntegrationTest {
             assertProblem(send(first, post(LOGIN, csrf(first), CREDENTIALS)), 401, "invalid_credentials");
             var winner = firstStatus == 204 ? firstPassword : secondPassword;
             assertThat(send(first, post(LOGIN, csrf(first), "username=Owner&password=" + winner)).statusCode()).isEqualTo(204);
+            var id = JSON.readTree(get(first, ME).body()).path("id").asString();
+            assertThat(output.getOut().split("Account password changed: account=" + id, -1).length - 1).isEqualTo(1);
+            assertThat(output.getOut()).doesNotContain(PASSWORD).doesNotContain(firstPassword).doesNotContain(secondPassword);
         }
     }
 }

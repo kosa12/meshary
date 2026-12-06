@@ -81,11 +81,38 @@ describe('AccountSettings', () => {
     expect((await screen.findByText('Account disabled.'))).toBeTruthy()
     expect(calls.find((call) => call.path.endsWith('/a2/enabled'))!.body).toBe('enabled=false')
 
-    await user.click(within(member).getByRole('button', { name: 'Reset password' }))
+    await user.click(within(member).getByRole('button', { name: 'Edit member' }))
     await user.type(screen.getByLabelText('New password'), 'another-long-password')
+    await user.type(screen.getByLabelText('Confirm new password'), 'another-long-password')
     await user.click(within(document.querySelector('dialog')!).getByRole('button', { name: 'Reset password' }))
     expect(await screen.findByText('Password reset.')).toBeTruthy()
     expect(calls.filter((call) => call.method === 'GET' && call.path.endsWith('/admin/accounts')).length).toBeGreaterThanOrEqual(4)
+  })
+
+  test('renames an account from its edit drawer and refreshes the session', async () => {
+    let refreshed = 0
+    const calls = installFetch(
+      ['GET', /\/admin\/accounts$/, () => accounts],
+      ['POST', /\/admin\/accounts\/a2\/username$/, () => empty()],
+      ['POST', /\/admin\/accounts\/a1\/username$/, () => problem(409, 'That username is already in use.')],
+    )
+    const user = userEvent.setup()
+    render(<AccountSettings user={admin} refreshSession={async () => { refreshed++ }} />)
+    const row = (await screen.findByRole('heading', { name: 'member' })).closest('article')!
+    await user.click(within(row).getByRole('button', { name: 'Edit member' }))
+    const drawer = within(document.querySelector('dialog')!)
+    await user.clear(drawer.getByLabelText('Username'))
+    await user.type(drawer.getByLabelText('Username'), 'renamed')
+    await user.click(drawer.getByRole('button', { name: 'Save username' }))
+    expect(await screen.findByText('Username changed.')).toBeTruthy()
+    expect(calls.find((call) => call.path.endsWith('/a2/username'))!.body).toBe('username=renamed')
+    expect(document.querySelector('dialog')).toBeNull()
+    await waitFor(() => expect(refreshed).toBeGreaterThan(0))
+
+    await user.click(screen.getByRole('button', { name: 'Edit owner' }))
+    expect(screen.getByLabelText('Current password')).toBeTruthy()
+    await user.click(within(document.querySelector('dialog')!).getByRole('button', { name: 'Save username' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('That username is already in use.')
   })
 
   test('refuses to send a password change or a new account when the two passwords differ', async () => {

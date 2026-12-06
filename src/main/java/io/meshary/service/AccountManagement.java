@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jooq.exception.IntegrityConstraintViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -26,6 +28,7 @@ import static io.meshary.service.AuthAccounts.validLoginPassword;
 import static io.meshary.service.AuthAccounts.validSetupPassword;
 import static io.meshary.service.AuthAccounts.validUsername;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AccountManagement {
@@ -46,6 +49,7 @@ public class AccountManagement {
         if (!accounts.insert(id, name, encodeNewPassword(password), role)) {
             throw new UsernameTakenException();
         }
+        log.info("Account created: account={} role={}", id, role);
         return new AccountSummary(id, name, role, true);
     }
 
@@ -58,7 +62,23 @@ public class AccountManagement {
             if (current != enabled) {
                 throw new LastAdministratorException();
             }
+            return;
         }
+        log.info("Account {}: account={} actor={}", enabled ? "enabled" : "disabled", accountId, actor.getId());
+    }
+
+    public void rename(AccountPrincipal actor, UUID accountId, String username) {
+        if (!validUsername(username)) {
+            throw new InvalidAccountDetailsException();
+        }
+        try {
+            if (!accounts.rename(accountId, normalizeUsername(username))) {
+                throw new AccountNotFoundException();
+            }
+        } catch (IntegrityConstraintViolationException conflict) {
+            throw new UsernameTakenException();
+        }
+        log.info("Account renamed: account={} actor={}", accountId, actor.getId());
     }
 
     public void resetPassword(AccountPrincipal actor, UUID accountId, String password) {
@@ -68,6 +88,7 @@ public class AccountManagement {
         if (!accounts.resetPassword(accountId, encodeNewPassword(password))) {
             throw new AccountNotFoundException();
         }
+        log.info("Account password reset: account={} actor={}", accountId, actor.getId());
     }
 
     public void changePassword(AccountPrincipal principal, String currentPassword, String newPassword) {
@@ -80,6 +101,7 @@ public class AccountManagement {
         if (!accounts.changeActivePassword(id, generation, encodeNewPassword(newPassword))) {
             throw new AuthenticationRequiredException();
         }
+        log.info("Account password changed: account={}", id);
     }
 
     private String encodeNewPassword(String password) {

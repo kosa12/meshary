@@ -90,6 +90,17 @@ public class AccountRepository {
                 .fetchOptional(ACCOUNTS.PASSWORD_HASH);
     }
 
+    /** Returns false when the account does not exist; throws when another account already uses the name. */
+    public boolean rename(UUID id, String username) {
+        return database.update(ACCOUNTS).set(ACCOUNTS.USERNAME, username).where(ACCOUNTS.ID.eq(id.toString()))
+                .execute() == 1;
+    }
+
+    public Optional<String> findUsername(UUID id) {
+        return database.select(ACCOUNTS.USERNAME).from(ACCOUNTS).where(ACCOUNTS.ID.eq(id.toString()))
+                .fetchOptional(ACCOUNTS.USERNAME);
+    }
+
     public boolean resetPassword(UUID id, String passwordHash) {
         return updatePassword(ACCOUNTS.ID.eq(id.toString()), passwordHash);
     }

@@ -1,0 +1,37 @@
+package io.meshary.auth;
+
+import io.meshary.HttpIntegrationTest;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ResponseHeadersTest extends HttpIntegrationTest {
+
+    @DynamicPropertySource
+    static void secureCookies(DynamicPropertyRegistry registry) {
+        registry.add("server.servlet.session.cookie.secure", () -> "true");
+    }
+
+    @Test
+    void sendsBrowserHardeningHeadersAndSecureSessionCookies() throws Exception {
+        try (var client = browser()) {
+            for (var path : new String[] {"/", "/api/v1/setup", "/api/v1/me"}) {
+                var headers = get(client, path).headers();
+                assertThat(headers.firstValue("Content-Security-Policy").orElseThrow())
+                        .contains("default-src 'self'", "object-src 'none'", "frame-ancestors 'none'")
+                        .doesNotContain(" 'unsafe-eval'", "http:", "*");
+                assertThat(headers.firstValue("X-Content-Type-Options")).contains("nosniff");
+                assertThat(headers.firstValue("X-Frame-Options")).contains("DENY");
+                assertThat(headers.firstValue("Referrer-Policy")).contains("no-referrer");
+                assertThat(headers.firstValue("Permissions-Policy").orElseThrow()).contains("camera=()");
+            }
+            // The session starts with the CSRF token request; a Secure cookie is never sent back over plain HTTP,
+            // which is why the flag is opt-in.
+            assertThat(get(client, "/api/v1/auth/csrf").headers().allValues("Set-Cookie")).anySatisfy(cookie ->
+                    assertThat(cookie).startsWith("JSESSIONID=").contains("Secure", "HttpOnly", "SameSite=Lax"));
+        }
+    }
+}

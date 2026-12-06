@@ -14,9 +14,12 @@ spring:
       enabled: true
 
 server:
+  # `native` makes Tomcat read X-Forwarded-* from reverse proxies on private addresses only; keep `none` without a proxy.
+  forward-headers-strategy: ${MESHARY_FORWARD_HEADERS:none}
   servlet:
     session:
       tracking-modes: cookie
       cookie:
         http-only: true
         same-site: lax
+        secure: ${MESHARY_SECURE_COOKIES:false}

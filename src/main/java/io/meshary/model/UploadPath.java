@@ -2,7 +2,10 @@ package io.meshary.model;
 
 import io.meshary.exception.InvalidUploadException;
 import io.meshary.exception.UnsupportedFileTypeException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 import org.jspecify.annotations.NonNull;
 import org.springframework.web.util.UriUtils;
@@ -39,22 +42,39 @@ public record UploadPath(String path, String kind) {
         return new UploadPath(path, kind);
     }
 
+    /** Every file extension Meshary can store, with its kind, in display order. */
+    public static final Map<String, String> EXTENSIONS = extensions();
+
+    private static Map<String, String> extensions() {
+        var map = new LinkedHashMap<String, String>();
+        for (var extension : new String[] {"stl", "obj"}) {
+            map.put(extension, "MESH");
+        }
+        map.put("step", "CAD");
+        map.put("stp", "CAD");
+        map.put("3mf", "PROJECT");
+        for (var extension : new String[] {"pdf", "txt", "md"}) {
+            map.put(extension, "DOCUMENT");
+        }
+        for (var extension : new String[] {"png", "jpg", "jpeg", "webp"}) {
+            map.put(extension, "IMAGE");
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
+    public String extension() {
+        return path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    }
+
     private static @NonNull String getKind(String[] segments) {
         var name = segments[segments.length - 1];
         var extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
 
-        if (name.lastIndexOf('.') < 1) {
+        var kind = name.lastIndexOf('.') < 1 ? null : EXTENSIONS.get(extension);
+        if (kind == null) {
             throw new UnsupportedFileTypeException();
         }
-
-        return switch (extension) {
-            case "stl", "obj" -> "MESH";
-            case "step", "stp" -> "CAD";
-            case "3mf" -> "PROJECT";
-            case "pdf", "txt", "md" -> "DOCUMENT";
-            case "png", "jpg", "jpeg", "webp" -> "IMAGE";
-            default -> throw new UnsupportedFileTypeException();
-        };
+        return kind;
     }
 
     private static boolean invalidCharacter(int character) {

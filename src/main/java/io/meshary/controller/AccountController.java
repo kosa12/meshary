@@ -43,6 +43,12 @@ class AccountController {
         accounts.setEnabled(actor, id, enabled);
     }
 
+    @PostMapping(path = "/admin/accounts/{id}/username", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void rename(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id, @RequestParam String username) {
+        accounts.rename(actor, id, username);
+    }
+
     @PostMapping(path = "/admin/accounts/{id}/password", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void resetPassword(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id, @RequestParam String password) {

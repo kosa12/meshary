@@ -26,6 +26,7 @@ public class DraftFiles {
     private final DraftFileRepository files;
     private final BlobStore blobs;
     private final FileMetadataRepository metadata;
+    private final UploadPolicy policy;
 
     public List<DraftFile> list(UUID owner, UUID model, UUID draft) {
         requireDraft(owner, model, draft);
@@ -70,7 +71,7 @@ public class DraftFiles {
 
     public DraftFile attach(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, InputStream input) {
         requireDraft(owner, model, draft);
-        var blob = blobs.store(owner, input);
+        var blob = blobs.store(owner, input, policy.maxFileBytes());
         var file = files.attachReadyBlob(owner, model, draft, id, path, blob.id());
         // The path was validated to contain no control characters, so it is safe to log.
         log.info("File uploaded: model={} file={} path={} kind={} bytes={} owner={}", model, file.id(), file.path(), file.kind(),

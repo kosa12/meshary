@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,13 +29,22 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
+@Slf4j
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
 
     private static final String LOGIN = "/api/v1/auth/login";
+    // Same-origin only. 'wasm-unsafe-eval' is for the STEP converter, blob: for its worker and generated thumbnails,
+    // inline styles for the viewer's canvas sizing.
+    private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+            + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; "
+            + "worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+            + "frame-ancestors 'none'";
+    private static final String PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
     private static final String DRAFT_UPLOAD = "/api/v1/models/{model}/drafts/{draft}/files/{file}";
 
     @Bean
@@ -50,6 +60,10 @@ class SecurityConfiguration {
 
         return http
                 .csrf(csrf -> csrf.csrfTokenRequestHandler(draftUploadCsrf()))
+                .headers(headers -> headers
+                        .contentSecurityPolicy(policy -> policy.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                        .permissionsPolicyHeader(permissions -> permissions.policy(PERMISSIONS_POLICY)))
                 .authorizeHttpRequests(rules -> rules
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health",
@@ -66,9 +80,15 @@ class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .formLogin(login -> login.loginPage("/").loginProcessingUrl(LOGIN)
                         .successHandler((request, response, auth) -> response.setStatus(204))
-                        .failureHandler((request, response, failure) -> errors.resolveException(request, response, null,
-                                failure instanceof AuthenticationServiceException
-                                        ? new UnexpectedServerException(failure) : new InvalidCredentialsException())))
+                        .failureHandler((request, response, failure) -> {
+                            if (!(failure instanceof AuthenticationServiceException)) {
+                                // The filter above only lets validated names through, so the name cannot forge log lines.
+                                log.warn("Sign-in failed: username={} address={}",
+                                        AuthAccounts.normalizeUsername(request.getParameter("username")), request.getRemoteAddr());
+                            }
+                            errors.resolveException(request, response, null, failure instanceof AuthenticationServiceException
+                                    ? new UnexpectedServerException(failure) : new InvalidCredentialsException());
+                        }))
                 .logout(logout -> logout.logoutUrl("/api/v1/auth/logout").deleteCookies("JSESSIONID")
                         .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
                 .addFilterAfter(new SessionAccountFilter(accounts, errors), CsrfFilter.class)
@@ -81,7 +101,9 @@ class SecurityConfiguration {
                             errors.resolveException(httpRequest, httpResponse, null, new InvalidCredentialsException());
                             return;
                         }
-                        if (!attempts.admit(AuthAccounts.normalizeUsername(request.getParameter("username")))) {
+                        var name = AuthAccounts.normalizeUsername(request.getParameter("username"));
+                        if (!attempts.admit(name, request.getRemoteAddr())) {
+                            log.warn("Sign-in throttled: username={} address={}", name, request.getRemoteAddr());
                             httpResponse.setHeader("Retry-After", Long.toString(LoginAttempts.WINDOW.toSeconds()));
                             errors.resolveException(httpRequest, httpResponse, null, new TooManyRequestsException());
                             return;

@@ -10,13 +10,13 @@ import io.meshary.model.FileMetadata;
 import io.meshary.model.FileMetadataReport;
 import io.meshary.model.UploadPath;
 import io.meshary.service.DraftFiles;
+import io.meshary.service.UploadPolicy;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -43,12 +43,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 class DraftFileController {
 
     private final DraftFiles files;
-    private final long maxBlobBytes;
+    private final UploadPolicy policy;
     private final Semaphore uploads = new Semaphore(2);
 
-    DraftFileController(DraftFiles files, @Value("${meshary.storage.max-blob-bytes}") long maxBlobBytes) {
+    DraftFileController(DraftFiles files, UploadPolicy policy) {
         this.files = files;
-        this.maxBlobBytes = maxBlobBytes;
+        this.policy = policy;
     }
 
     @GetMapping
@@ -67,6 +67,7 @@ class DraftFileController {
             return ResponseEntity.ok(existing.get());
         }
         var path = UploadPath.parse(encodedPath);
+        policy.requirePermitted(path);
         if (!uploads.tryAcquire()) {
             throw new UploadBusyException();
         }
@@ -81,7 +82,7 @@ class DraftFileController {
                 return ResponseEntity.status(HttpStatus.CREATED).body(files.attach(owner, model, draft, file, path, input));
             }
         } catch (MaxUploadSizeExceededException failure) {
-            throw new BlobTooLargeException(maxBlobBytes);
+            throw new BlobTooLargeException(policy.maxFileBytes());
         } catch (MultipartException failure) {
             throw new InvalidUploadException("The file upload could not be read. Try again with a valid multipart request.");
         } catch (IOException failure) {

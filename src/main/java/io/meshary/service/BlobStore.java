@@ -4,6 +4,7 @@ import io.meshary.exception.AccountNotFoundException;
 import io.meshary.exception.BlobNotFoundException;
 import io.meshary.exception.BlobStorageException;
 import io.meshary.exception.BlobTooLargeException;
+import io.meshary.exception.StorageFullException;
 import io.meshary.model.Ids;
 import io.meshary.model.StoredBlob;
 import io.meshary.repository.AccountRepository;
@@ -93,6 +94,12 @@ public class BlobStore implements InitializingBean, HealthIndicator {
 
     // The caller supplies the authorized owner and closes the input stream.
     public StoredBlob store(UUID ownerId, InputStream input) {
+        return store(ownerId, input, maxBlobBytes);
+    }
+
+    /** {@code limit} may only lower the deployment ceiling. */
+    public StoredBlob store(UUID ownerId, InputStream input, long limit) {
+        var allowed = Math.min(limit, maxBlobBytes);
         var owner = ownerId.toString();
         if (!accounts.existsById(ownerId)) {
             throw new AccountNotFoundException();
@@ -107,12 +114,12 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         }
         blobs.beginReceipt(owner, ticket);
         try {
-            var content = receive(input, stage);
+            var content = receive(input, stage, allowed);
             synchronized (lock(owner, content.sha256())) {
                 return finishReceipt(owner, ticket, stage, content);
             }
         } catch (IOException failure) {
-            var unavailable = new BlobStorageException(failure);
+            RuntimeException unavailable = isDiskFull(failure) ? new StorageFullException(failure) : new BlobStorageException(failure);
             discardFailedReceipt(owner, ticket, !(failure instanceof FileAlreadyExistsException), unavailable);
             throw unavailable;
         } catch (RuntimeException failure) {
@@ -186,7 +193,11 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         return reserved.summary();
     }
 
-    private Content receive(InputStream input, Path stage) throws IOException {
+    private static boolean isDiskFull(IOException failure) {
+        return failure.getMessage() != null && failure.getMessage().contains("No space left on device");
+    }
+
+    private Content receive(InputStream input, Path stage, long allowed) throws IOException {
         var digest = sha256();
         var buffer = new byte[BUFFER_BYTES];
         long size = 0;
@@ -194,8 +205,8 @@ public class BlobStore implements InitializingBean, HealthIndicator {
             var output = Channels.newOutputStream(channel);
             int count;
             while ((count = input.read(buffer)) != -1) {
-                if (count > maxBlobBytes - size) {
-                    throw new BlobTooLargeException(maxBlobBytes);
+                if (count > allowed - size) {
+                    throw new BlobTooLargeException(allowed);
                 }
                 output.write(buffer, 0, count);
                 digest.update(buffer, 0, count);

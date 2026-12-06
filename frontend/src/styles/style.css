@@ -99,6 +99,7 @@ progress { width: 100%; max-width: 10rem; height: 0.375rem; accent-color: var(--
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .search-box { position: relative; flex: 1 1 16rem; display: flex; align-items: center; }
 .search-box > svg { position: absolute; left: var(--space-sm); color: var(--color-muted); pointer-events: none; }
+.search-box input::-webkit-search-cancel-button { appearance: none; display: none; }
 .search-box input { padding-left: var(--space-xl); padding-right: 8rem; }
 .search-box button { position: absolute; right: var(--space-2xs); min-height: 1.875rem; padding: 0 var(--space-sm); }
 .search-box .search-clear { position: absolute; right: 5.25rem; width: 1.875rem; min-height: 1.875rem; padding: 0; }
@@ -341,6 +342,9 @@ section > button { justify-self: start; }
 .sheet .panel-head { margin-bottom: var(--space-md); }
 .sheet.side { position: fixed; inset: 0 0 0 auto; width: min(28rem, 100%); max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; animation: slide-in var(--dur-long) var(--ease-out); }
 .sheet.side form { max-width: none; }
+.sheet.side fieldset { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
+.sheet.side fieldset legend { flex-basis: 100%; }
+.sheet.side hr { margin: var(--space-lg) 0; border: 0; border-top: var(--rule-hair) solid var(--color-rule-soft); }
 .sheet .panel-head h2 { font-size: var(--text-lg); }
 .confirm-dialog::backdrop, .sheet::backdrop { background: color-mix(in oklab, var(--color-ink) 40%, transparent); }
 .label-manager { display: grid; gap: var(--space-xl); }

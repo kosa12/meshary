@@ -39,6 +39,11 @@ public class AuthAccounts implements UserDetailsService {
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
     }
 
+    /** The stored name: a session keeps the name it signed in with, which goes stale after a rename. */
+    public String currentUsername(AccountPrincipal principal) {
+        return accounts.findUsername(principal.getId()).orElse(principal.getUsername());
+    }
+
     public boolean sessionIsCurrent(AccountPrincipal principal) {
         return accounts.activeGenerationExists(principal.getId(), principal.getAuthGeneration());
     }

@@ -7,11 +7,15 @@ import java.util.UUID;
 
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AccountManagementTest extends HttpIntegrationTest {
 
     private static final String ACCOUNTS = "/api/v1/admin/accounts";
@@ -24,7 +28,7 @@ class AccountManagementTest extends HttpIntegrationTest {
     private DSLContext database;
 
     @Test
-    void controlsAccountsAndRevokesSessionsAcrossDisableEnableAndReset() throws Exception {
+    void controlsAccountsAndRevokesSessionsAcrossDisableEnableAndReset(CapturedOutput output) throws Exception {
         try (var admin = browser(); var member = browser(); var secondSession = browser()) {
             assertProblem(get(member, ACCOUNTS), 401, "authentication_required");
             assertThat(submit(admin, SETUP, CREDENTIALS).statusCode()).isEqualTo(201);
@@ -95,8 +99,40 @@ class AccountManagementTest extends HttpIntegrationTest {
             assertProblem(get(member, ME), 401, "authentication_required");
             assertProblem(submit(member, LOGIN, USER_FIELDS), 401, "invalid_credentials");
             assertThat(submit(member, LOGIN, "username=member&password=" + RESET_PASSWORD).statusCode()).isEqualTo(204);
+            var renamePath = memberPath + "/username";
+            assertProblem(submit(member, renamePath, "username=Sneaky"), 403, "operation_forbidden");
+            assertProblem(submit(admin, renamePath, "username=Owner"), 409, "username_taken");
+            assertProblem(submit(admin, renamePath, "username=not%20valid!"), 400, "invalid_account_details");
+            assertProblem(submit(admin, ACCOUNTS + "/" + UUID.randomUUID() + "/username", "username=Ghost"),
+                    404, "account_not_found");
+            assertThat(submit(admin, renamePath, "username=Renamed").statusCode()).isEqualTo(204);
+            assertThat(submit(admin, renamePath, "username=renamed").statusCode()).isEqualTo(204);
+            assertThat(JSON.readTree(get(member, ME).body()).path("username").asString()).isEqualTo("renamed");
+            assertProblem(submit(secondSession, LOGIN, USER_FIELDS), 401, "invalid_credentials");
+            assertThat(submit(secondSession, LOGIN, "username=renamed&password=" + RESET_PASSWORD).statusCode())
+                    .isEqualTo(204);
+            assertThat(submit(admin, adminPath + "/username", "username=Boss").statusCode()).isEqualTo(204);
+            assertThat(JSON.readTree(get(admin, ME).body()).path("username").asString()).isEqualTo("boss");
             assertThat(get(admin, ME).statusCode()).isEqualTo(200);
+
+            var adminId = own.path("id").asString();
+            var memberId = account.path("id").asString();
+            var log = output.getOut();
+            assertThat(log).contains("Account created: account=" + memberId + " role=USER")
+                    .contains("Account disabled: account=" + memberId + " actor=" + adminId)
+                    .contains("Account enabled: account=" + memberId + " actor=" + adminId)
+                    .contains("Account password reset: account=" + memberId + " actor=" + adminId)
+                    .contains("Account renamed: account=" + memberId + " actor=" + adminId)
+                    .contains("Account renamed: account=" + adminId + " actor=" + adminId);
+            // Secrets and user-chosen names stay out of the log, and a refused change is not logged as done.
+            assertThat(log).doesNotContain(PASSWORD).doesNotContain(RESET_PASSWORD).doesNotContain("Sneaky")
+                    .doesNotContain("Ghost").doesNotContain("Boss");
+            assertThat(count(log, "Account renamed: account=" + memberId)).isEqualTo(2);
         }
+    }
+
+    private static int count(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 
     private HttpResponse<String> submit(HttpClient client, String path, String fields) throws Exception {
