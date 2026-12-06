@@ -22,6 +22,8 @@ export function LibraryFilters({ filters, search, active, loading, collections, 
         <label className="visually-hidden" htmlFor="library-search">Search models</label>
         <input id="library-search" type="search" value={search} maxLength={200} placeholder="Search models"
           onChange={(event) => onSearchChange(event.target.value)} />
+        {active && <button type="button" className="ghost search-clear" title="Clear search and filters" disabled={loading} onClick={() => { onSearchChange(''); onApply(noFilters) }}>
+          <X size={14} aria-hidden="true" /><span className="visually-hidden">Clear search and filters</span></button>}
         <button type="submit" disabled={loading}>Search</button>
       </div>
       {showCollection && <label className="select"><span className="visually-hidden">Collection</span>
@@ -45,8 +47,6 @@ export function LibraryFilters({ filters, search, active, loading, collections, 
         </select></label>
       <label className="toggle"><input type="checkbox" checked={filters.favorite} disabled={loading}
         onChange={(event) => onApply({ ...filters, favorite: event.target.checked })} /><Star size={14} aria-hidden="true" />Favorites only</label>
-      {active && <button type="button" className="ghost" disabled={loading} onClick={() => { onSearchChange(''); onApply(noFilters) }}>
-        <X size={14} aria-hidden="true" />Clear search and filters</button>}
     </form>
   )
 }

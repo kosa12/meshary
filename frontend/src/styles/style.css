@@ -97,11 +97,14 @@ progress { width: 100%; max-width: 10rem; height: 0.375rem; accent-color: var(--
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
-.search-box { position: relative; flex: 1 1 18rem; display: flex; align-items: center; }
+.search-box { position: relative; flex: 1 1 16rem; display: flex; align-items: center; }
 .search-box > svg { position: absolute; left: var(--space-sm); color: var(--color-muted); pointer-events: none; }
-.search-box input { padding-left: var(--space-xl); padding-right: 5.5rem; }
+.search-box input { padding-left: var(--space-xl); padding-right: 8rem; }
 .search-box button { position: absolute; right: var(--space-2xs); min-height: 1.875rem; padding: 0 var(--space-sm); }
-.filters .select select { width: auto; min-width: 8.5rem; }
+.search-box .search-clear { position: absolute; right: 5.25rem; width: 1.875rem; min-height: 1.875rem; padding: 0; }
+.filters .select { flex: 0 0 11rem; }
+.filters .toggle { flex: none; }
+.filters .select select { width: 100%; text-overflow: ellipsis; }
 
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: calc(var(--space-sm) * -1); }
 .bulk-bar:not(.active) { justify-content: flex-end; }
@@ -118,6 +121,9 @@ progress { width: 100%; max-width: 10rem; height: 0.375rem; accent-color: var(--
 .empty-state { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-3xl) var(--space-md); border: var(--rule-hair) dashed var(--color-paper-3); border-radius: var(--radius-lg); text-align: center; color: var(--color-muted); }
 .empty-state p:first-of-type { margin-top: var(--space-xs); color: var(--color-ink); font-weight: 600; }
 .pager { display: flex; justify-content: center; gap: var(--space-xs); }
+
+/* while the list reloads, controls stay locked but keep their look, so the page does not flash */
+.refreshing :is(button, select, input, .toggle, .file-pick)[disabled], .refreshing :is(.toggle, .file-pick):has([disabled]) { opacity: 1; cursor: not-allowed; }
 
 /* ---------- model card ---------- */
 .model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-lg) var(--space-md); }
@@ -294,14 +300,11 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 3.25rem; margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); }
 .settings-row span { color: var(--color-muted); }
 .settings-row strong { font-weight: 600; }
-.settings-disclosure > summary { display: flex; align-items: center; gap: var(--space-sm); min-height: 3.25rem; padding: 0 var(--space-md); font-size: var(--text-sm); font-weight: 500; cursor: pointer; list-style: none; border-radius: var(--radius-lg); }
-.settings-disclosure > summary::-webkit-details-marker { display: none; }
-.settings-disclosure > summary:hover { background: var(--color-paper); }
-.settings-disclosure > summary > svg:first-child { color: var(--color-accent); }
-.settings-disclosure .chevron { margin-left: auto; color: var(--color-muted); transition: transform var(--dur-short) var(--ease-out); }
-.settings-disclosure[open] .chevron { transform: rotate(90deg); }
-.settings-disclosure[open] > summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.settings-disclosure > form { padding: var(--space-2xs) var(--space-md) var(--space-lg) calc(var(--space-xl) + var(--space-sm)); max-width: 32rem; }
+.settings-action { display: flex; width: 100%; justify-content: flex-start; gap: var(--space-sm); min-height: 3.25rem; padding: 0 var(--space-md); border: 0; border-radius: 0; background: none; font-size: var(--text-sm); }
+.settings-panel > .settings-action:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.settings-action:hover:not(:disabled) { background: color-mix(in oklab, var(--color-paper) 40%, var(--color-plate)); border-color: transparent; }
+.settings-action > svg:first-child { color: var(--color-accent); }
+.settings-action .chevron { margin-left: auto; color: var(--color-muted); }
 .account { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: var(--color-accent); font-weight: 650; }
 .account-head { display: grid; gap: var(--space-3xs); min-width: 0; }
@@ -311,12 +314,6 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .account-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-xs); }
 .account-actions > form { display: block; }
 .account-actions button { min-height: 2rem; padding: 0 var(--space-sm); }
-.account-actions summary { display: inline-flex; align-items: center; min-height: 2rem; padding: 0 var(--space-sm); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); cursor: pointer; list-style: none; }
-.account-actions summary::-webkit-details-marker { display: none; }
-.account-actions summary:hover, .account-actions details[open] > summary { background: var(--color-paper); }
-.account:has(.account-actions details[open]) .account-actions { grid-column: 2 / -1; justify-content: flex-start; }
-.account-actions details[open] { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs); }
-.account-actions details > form { flex: 1 1 18rem; grid-template-columns: minmax(0, 18rem) auto; align-items: end; gap: var(--space-xs); }
 button.danger-outline { color: var(--color-error); }
 button.danger-outline:hover:not(:disabled) { background: color-mix(in oklab, var(--color-error) 8%, var(--color-plate)); border-color: color-mix(in oklab, var(--color-error) 40%, var(--color-plate)); }
 .storage-overview { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; font-size: var(--text-sm); }
@@ -342,6 +339,8 @@ section > button { justify-self: start; }
 .confirm-dialog .model-actions { display: flex; justify-content: flex-end; gap: var(--space-xs); margin-top: var(--space-lg); }
 .sheet { width: min(34rem, calc(100% - 2 * var(--space-md))); max-height: min(44rem, 90vh); overflow-y: auto; }
 .sheet .panel-head { margin-bottom: var(--space-md); }
+.sheet.side { position: fixed; inset: 0 0 0 auto; width: min(28rem, 100%); max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; animation: slide-in var(--dur-long) var(--ease-out); }
+.sheet.side form { max-width: none; }
 .sheet .panel-head h2 { font-size: var(--text-lg); }
 .confirm-dialog::backdrop, .sheet::backdrop { background: color-mix(in oklab, var(--color-ink) 40%, transparent); }
 .label-manager { display: grid; gap: var(--space-xl); }

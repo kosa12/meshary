@@ -1,3 +1,4 @@
+import { Dialog } from '../../components/Dialog'
 import { Toast } from '../../components/Toast'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronRight, KeyRound, UserPlus } from 'lucide-react'
@@ -12,6 +13,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
   const [loadError, setLoadError] = useState('')
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [panel, setPanel] = useState<'password' | 'create' | Account | null>(null)
   const admin = user.role === 'ADMIN'
 
   async function loadAccounts() {
@@ -49,6 +51,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
         }
         await requireSuccess(response)
         form.reset()
+        setPanel(null)
         setFeedback({ message: success, error: false })
         if (path === '/me/password') await refreshSession()
         else await loadAccounts()
@@ -69,16 +72,9 @@ export function AccountSettings({ user, refreshSession }: Props) {
         </header>
         <div className="settings-panel">
           <p className="settings-row settings-role"><span>Role</span><strong>{admin ? 'Administrator' : 'User'}</strong></p>
-          <details className="settings-disclosure">
-            <summary><KeyRound size={16} aria-hidden="true" />Change password<ChevronRight size={16} aria-hidden="true" className="chevron" /></summary>
-            <form onSubmit={submit('/me/password', 'Password changed.', 'newPassword')}>
-              <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-              <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
-              <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
-              <p className="settings-hint">Use at least 12 characters. You stay signed in on this device.</p>
-              <button disabled={busy}>Change password</button>
-            </form>
-          </details>
+          <button type="button" className="settings-action" onClick={() => setPanel('password')}>
+            <KeyRound size={16} aria-hidden="true" />Change password<ChevronRight size={16} aria-hidden="true" className="chevron" />
+          </button>
         </div>
       </section>
       {admin && (
@@ -90,18 +86,9 @@ export function AccountSettings({ user, refreshSession }: Props) {
           {loadError && <p role="alert">{loadError} <button type="button" onClick={loadAccounts}>Retry</button></p>}
           {accounts === null && !loadError && <p role="status">Loading accounts…</p>}
           <div className="settings-panel">
-            <details className="settings-disclosure">
-              <summary><UserPlus size={16} aria-hidden="true" />Create account<ChevronRight size={16} aria-hidden="true" className="chevron" /></summary>
-              <form onSubmit={submit('/admin/accounts', 'Account created.', 'password')}>
-                <label>Username<input name="username" autoCapitalize="none" autoComplete="off" maxLength={32} required /></label>
-                <div className="editor-row">
-                  <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
-                  <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
-                </div>
-                <label>Role<select name="role" defaultValue="USER"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label>
-                <button disabled={busy}>Create account</button>
-              </form>
-            </details>
+            <button type="button" className="settings-action" onClick={() => setPanel('create')}>
+              <UserPlus size={16} aria-hidden="true" />Create account<ChevronRight size={16} aria-hidden="true" className="chevron" />
+            </button>
             {accounts?.map((account) => (
               <article key={account.id} className="account">
                 <span className="avatar" aria-hidden="true">{account.username.charAt(0).toUpperCase()}</span>
@@ -114,13 +101,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
                 </div>
                 {account.id !== user.id && (
                   <div className="account-actions">
-                    <details>
-                      <summary>Reset password</summary>
-                      <form onSubmit={submit(`/admin/accounts/${account.id}/password`, 'Password reset.', 'password')}>
-                        <label>New password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
-                        <button disabled={busy}>Reset password</button>
-                      </form>
-                    </details>
+                    <button type="button" className="ghost" onClick={() => setPanel(account)}>Reset password</button>
                     <form onSubmit={submit(`/admin/accounts/${account.id}/enabled`, account.enabled ? 'Account disabled.' : 'Account enabled.', 'enabled')}>
                       <input type="hidden" name="enabled" value={String(!account.enabled)} />
                       <button disabled={busy} className={account.enabled ? 'danger-outline' : undefined}>{account.enabled ? 'Disable account' : 'Enable account'}</button>
@@ -131,6 +112,36 @@ export function AccountSettings({ user, refreshSession }: Props) {
             ))}
           </div>
         </section>
+      )}
+      {panel === 'password' && (
+        <Dialog side title="Change password" onClose={() => setPanel(null)}>
+          <form onSubmit={submit('/me/password', 'Password changed.', 'newPassword')}>
+            <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+            <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
+            <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
+            <p className="settings-hint">Use at least 12 characters. You stay signed in on this device.</p>
+            <button disabled={busy}>Change password</button>
+          </form>
+        </Dialog>
+      )}
+      {panel === 'create' && (
+        <Dialog side title="Create account" onClose={() => setPanel(null)}>
+          <form onSubmit={submit('/admin/accounts', 'Account created.', 'password')}>
+            <label>Username<input name="username" autoCapitalize="none" autoComplete="off" maxLength={32} required /></label>
+            <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
+            <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
+            <label>Role<select name="role" defaultValue="USER"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label>
+            <button disabled={busy}>Create account</button>
+          </form>
+        </Dialog>
+      )}
+      {panel !== null && typeof panel === 'object' && (
+        <Dialog side title={`Reset password for ${panel.username}`} onClose={() => setPanel(null)}>
+          <form onSubmit={submit(`/admin/accounts/${panel.id}/password`, 'Password reset.', 'password')}>
+            <label>New password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
+            <button disabled={busy}>Reset password</button>
+          </form>
+        </Dialog>
       )}
       {feedback && <Toast tone={feedback.error ? 'error' : 'success'} onClose={() => setFeedback(null)}>{feedback.message}</Toast>}
     </>

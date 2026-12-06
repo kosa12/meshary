@@ -266,7 +266,7 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
   const model = editor?.model
   const locked = busy || loading || editor !== null || importing || openFiles !== null || openHistory !== null || openLabels !== null || openPreview !== null
   return (
-    <section aria-labelledby="library-title">
+    <section aria-labelledby="library-title" aria-busy={loading && !busy} className={loading && !busy ? 'refreshing' : undefined}>
       <div className="library-head">
         <h2 id="library-title">Your library</h2>
         <div className="toolbar">
@@ -294,7 +294,7 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
       {error && <Toast tone="error" onClose={() => setError('')}>{error}</Toast>}
       {notice && <Toast onClose={() => setNotice('')}>{notice}</Toast>}
       {!editor && !importing && <>
-      {loading && <p role="status">Loading models…</p>}
+      {loading && results === null && <p role="status">Loading models…</p>}
       {!loading && results === null && <button type="button" onClick={() => load(page)}>Retry library load</button>}
       {!loading && results?.items.length === 0 && (
         <div className="empty-state">
