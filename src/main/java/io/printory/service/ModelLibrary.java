@@ -17,11 +17,15 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ModelLibrary {
+
+    private static final java.util.regex.Pattern IMPORT_KEY = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     private final ModelRepository models;
     private final ModelThumbnails thumbnails;
@@ -57,7 +61,21 @@ public class ModelLibrary {
     }
 
     public LibraryModel create(UUID owner, ModelMetadata input) {
-        return models.create(owner, validate(input));
+        return create(owner, input, null).model();
+    }
+
+    /** Creates the model, or returns the one this import key created earlier (the flag is false then). */
+    public ModelRepository.Created create(UUID owner, ModelMetadata input, String importKey) {
+        var key = importKey == null || importKey.isBlank() ? null : importKey.strip();
+        if (key != null && !IMPORT_KEY.matcher(key).matches()) {
+            throw new InvalidModelMetadataException("The import key must be 1 to 64 letters, digits, hyphens or underscores.");
+        }
+        var created = models.create(owner, validate(input), key);
+        if (created.isNew()) {
+            // The title is user text and may contain line breaks, so only identifiers are logged.
+            log.info("Model created: model={} owner={} imported={}", created.model().id(), owner, key != null);
+        }
+        return created;
     }
 
     public LibraryModel update(UUID owner, UUID id, ModelMetadata input) {

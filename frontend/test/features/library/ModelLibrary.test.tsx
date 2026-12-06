@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ModelLibrary } from '../../../src/features/library'
+import { FakeXhr } from '../../support/fakeXhr'
 import { empty, installFetch, json, model, page, problem } from '../../support/fakeApi'
 
 const noRefresh = async () => {}
@@ -214,5 +215,39 @@ describe('ModelLibrary', () => {
     await waitFor(() => expect(within(screen.getByRole('heading', { name: 'Gear' }).closest('article')!).getAllByText('Shelf').length).toBeGreaterThan(0))
     await user.click(within(panel).getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('region', { name: 'Organize Gear' })).toBeNull()
+  })
+
+  test('opens the import panel in place of the other controls and refreshes the list after an import', async () => {
+    let imported = false
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page(imported ? [model({ id: 'm7', title: 'Imported one' })] : [])],
+      ['POST', /\/models$/, () => { imported = true; return json({ id: 'm7', draftId: 'd7' }, 201) }])
+    const realXhr = globalThis.XMLHttpRequest
+    FakeXhr.instances = []
+    FakeXhr.outcome = (xhr) => xhr.finish(201)
+    globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest
+    try {
+      const user = userEvent.setup()
+      render(<ModelLibrary refreshSession={noRefresh} />)
+      await screen.findByText('Your library is empty.')
+      await user.click(screen.getByRole('button', { name: 'Import' }))
+      expect(screen.getByRole('region', { name: 'Import models' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'New model' })).toBeNull()
+      expect(screen.queryByRole('search')).toBeNull()
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByRole('region', { name: 'Import models' })).toBeNull()
+      expect(calls.filter((call) => call.method === 'GET' && call.path === '/api/v1/models')).toHaveLength(1)
+
+      await user.click(screen.getByRole('button', { name: 'Import' }))
+      const file = new File(['x'], 'part.stl')
+      const { fireEvent } = await import('@testing-library/react')
+      fireEvent.change(screen.getByLabelText('Choose files'), { target: { files: [file] } })
+      await user.click(await screen.findByRole('button', { name: 'Import 1 model (1 file)' }))
+      await user.click(await screen.findByRole('button', { name: 'Done' }))
+      expect(await screen.findByRole('heading', { name: 'Imported one' })).toBeTruthy()
+    } finally {
+      globalThis.XMLHttpRequest = realXhr
+    }
   })
 })

@@ -52,6 +52,16 @@ public class ModelThumbnails implements InitializingBean {
     }
 
     public long save(UUID owner, UUID model, InputStream input) {
+        return save(owner, model, input, false).updatedAt();
+    }
+
+    public record Saved(long updatedAt, boolean written) {}
+
+    /**
+     * Stores the image. With {@code onlyIfMissing} an existing thumbnail is kept and reported unchanged, decided under
+     * the same lock as the write, so an automatic thumbnail can never replace one a user chose in the meantime.
+     */
+    public Saved save(UUID owner, UUID model, InputStream input, boolean onlyIfMissing) {
         requireModel(owner, model);
         if (!uploads.tryAcquire()) {
             throw new UploadBusyException();
@@ -63,13 +73,19 @@ public class ModelThumbnails implements InitializingBean {
                 var target = path(owner, model);
                 requireDirectory(root, true);
                 requireDirectory(target.getParent(), true);
+                if (onlyIfMissing) {
+                    var current = attributes(target);
+                    if (current != null && current.isRegularFile()) {
+                        return new Saved(current.lastModifiedTime().toMillis(), false);
+                    }
+                }
                 var pending = pending(target);
                 Files.deleteIfExists(pending);
                 try {
                     Files.write(pending, png, WRITE, CREATE_NEW, NOFOLLOW_LINKS);
                     var version = Files.getLastModifiedTime(pending, NOFOLLOW_LINKS).toMillis();
                     Files.move(pending, target, ATOMIC_MOVE, REPLACE_EXISTING);
-                    return version;
+                    return new Saved(version, true);
                 } finally {
                     deleteFile(pending);
                 }

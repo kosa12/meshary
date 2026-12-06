@@ -14,6 +14,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,9 +49,10 @@ class ModelController {
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    @ResponseStatus(HttpStatus.CREATED)
-    LibraryModel create(@AuthenticationPrincipal AccountPrincipal principal, @ModelAttribute ModelMetadata metadata) {
-        return library.create(principal.getId(), metadata);
+    ResponseEntity<LibraryModel> create(@AuthenticationPrincipal AccountPrincipal principal, @ModelAttribute ModelMetadata metadata,
+            @RequestParam(required = false) String importKey) {
+        var created = library.create(principal.getId(), metadata, importKey);
+        return ResponseEntity.status(created.isNew() ? HttpStatus.CREATED : HttpStatus.OK).body(created.model());
     }
 
     @PostMapping(path = "/bulk", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -32,9 +33,11 @@ class ModelThumbnailController {
 
     @PutMapping(consumes = MediaType.IMAGE_PNG_VALUE)
     SavedThumbnail save(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model,
-            HttpServletRequest request) throws IOException {
-        return new SavedThumbnail(thumbnails.save(principal.getId(), model, request.getInputStream()));
+            @RequestParam(defaultValue = "false") boolean onlyIfMissing, HttpServletRequest request) throws IOException {
+        var saved = thumbnails.save(principal.getId(), model, request.getInputStream(), onlyIfMissing);
+        return new SavedThumbnail(saved.updatedAt(), saved.written());
     }
 
-    record SavedThumbnail(long updatedAt) {}
+    /** {@code created} is false when onlyIfMissing found a thumbnail and left it alone. */
+    record SavedThumbnail(long updatedAt, boolean created) {}
 }

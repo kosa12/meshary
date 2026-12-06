@@ -14,8 +14,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DraftFiles {
@@ -52,7 +54,11 @@ public class DraftFiles {
     public DraftFile attach(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, InputStream input) {
         requireDraft(owner, model, draft);
         var blob = blobs.store(owner, input);
-        return files.attachReadyBlob(owner, model, draft, id, path, blob.id());
+        var file = files.attachReadyBlob(owner, model, draft, id, path, blob.id());
+        // The path was validated to contain no control characters, so it is safe to log.
+        log.info("File uploaded: model={} file={} path={} kind={} bytes={} owner={}", model, file.id(), file.path(), file.kind(),
+                file.sizeBytes(), owner);
+        return file;
     }
 
     public Download open(UUID owner, UUID model, UUID draft, UUID id) {

@@ -1,0 +1,45 @@
+import { summarize, type GroupRun } from './runner'
+
+const labels = {
+  pending: 'Waiting', running: 'Importing…', finished: 'Finished', done: 'Imported', partial: 'Some files failed', failed: 'Failed', cancelled: 'Cancelled',
+} as const
+
+export function ImportProgress({ groups, running, onCancel, onRetry, onDone }: {
+  groups: GroupRun[]
+  running: boolean
+  onCancel: () => void
+  onRetry: () => void
+  onDone: () => void
+}) {
+  const statuses = groups.map(summarize)
+  const finished = statuses.filter((status) => status === 'done' || status === 'partial' || status === 'failed' || status === 'cancelled').length
+  const problems = statuses.filter((status) => status === 'partial' || status === 'failed' || status === 'cancelled').length
+  return (
+    <div>
+      <p role="status">
+        {running ? `Importing: ${finished} of ${groups.length} models finished.` : problems === 0
+          ? `Imported ${groups.length} ${groups.length === 1 ? 'model' : 'models'}.`
+          : `${groups.length - problems} of ${groups.length} models imported; ${problems} need attention.`}
+      </p>
+      <progress max={groups.length} value={finished} aria-label="Import progress" />
+      <ul aria-label="Import results">
+        {groups.map((group, index) => (
+          <li key={group.key}>
+            <strong>{group.title}</strong> {labels[statuses[index]]}
+            {group.error && <span role="alert"> {group.error}</span>}
+            {group.files.some((file) => file.status === 'failed' || file.status === 'cancelled') && (
+              <ul>{group.files.filter((file) => file.status === 'failed' || file.status === 'cancelled').map((file) => (
+                <li key={file.id} className="file-path">{file.path}: {file.status === 'cancelled' ? 'not uploaded (cancelled)' : file.detail}</li>
+              ))}</ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="model-actions">
+        {running && <button type="button" onClick={onCancel}>Cancel import</button>}
+        {!running && problems > 0 && <button type="button" onClick={onRetry}>Retry failed items</button>}
+        {!running && <button type="button" onClick={onDone}>Done</button>}
+      </div>
+    </div>
+  )
+}

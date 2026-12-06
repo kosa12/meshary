@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.exception.IntegrityConstraintViolationException;
 import org.jooq.Record9;
 import org.jooq.Records;
 import org.jooq.SelectConditionStep;
@@ -122,20 +123,47 @@ public class ModelRepository {
                 .where(MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.ID.eq(id.toString()))));
     }
 
+    public record Created(LibraryModel model, boolean isNew) {}
+
     public LibraryModel create(UUID owner, ModelMetadata metadata) {
+        return create(owner, metadata, null).model();
+    }
+
+    /** With an import key, repeating the call returns the model the key already created instead of a second one. */
+    public Created create(UUID owner, ModelMetadata metadata, String importKey) {
+        if (importKey != null) {
+            var existing = findByImportKey(owner, importKey);
+            if (existing.isPresent()) {
+                return new Created(existing.get(), false);
+            }
+        }
         var id = Ids.next();
         var now = System.currentTimeMillis();
 
-        return database.transactionResult(configuration -> {
-            var sql = configuration.dsl();
-            sql.insertInto(MODELS, MODELS.ID, MODELS.OWNER_ID, MODELS.TITLE, MODELS.DESCRIPTION, MODELS.AUTHOR,
-                            MODELS.SOURCE_URL, MODELS.LICENSE, MODELS.CREATED_AT, MODELS.UPDATED_AT)
-                    .values(id.toString(), owner.toString(), metadata.title(), metadata.description(), metadata.author(),
-                            metadata.sourceUrl(), metadata.license(), now, now).execute();
-            sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT)
-                    .values(Ids.next().toString(), id.toString(), DRAFT, now).execute();
-            return find(sql, owner, id).orElseThrow(ModelNotFoundException::new);
-        });
+        try {
+            return new Created(database.transactionResult(configuration -> {
+                var sql = configuration.dsl();
+                sql.insertInto(MODELS, MODELS.ID, MODELS.OWNER_ID, MODELS.TITLE, MODELS.DESCRIPTION, MODELS.AUTHOR,
+                                MODELS.SOURCE_URL, MODELS.LICENSE, MODELS.IMPORT_KEY, MODELS.CREATED_AT, MODELS.UPDATED_AT)
+                        .values(id.toString(), owner.toString(), metadata.title(), metadata.description(), metadata.author(),
+                                metadata.sourceUrl(), metadata.license(), importKey, now, now).execute();
+                sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT)
+                        .values(Ids.next().toString(), id.toString(), DRAFT, now).execute();
+                return find(sql, owner, id).orElseThrow(ModelNotFoundException::new);
+            }), true);
+        } catch (IntegrityConstraintViolationException failure) {
+            if (importKey == null) {
+                throw failure;
+            }
+            // A concurrent request with the same key won the race.
+            return new Created(findByImportKey(owner, importKey).orElseThrow(() -> failure), false);
+        }
+    }
+
+    private Optional<LibraryModel> findByImportKey(UUID owner, String importKey) {
+        return database.select(MODELS.ID).from(MODELS)
+                .where(MODELS.OWNER_ID.eq(owner.toString()).and(MODELS.IMPORT_KEY.eq(importKey)))
+                .fetchOptional(row -> UUID.fromString(row.value1())).flatMap(id -> find(database, owner, id));
     }
 
     public Optional<LibraryModel> update(UUID owner, UUID id, ModelMetadata metadata) {

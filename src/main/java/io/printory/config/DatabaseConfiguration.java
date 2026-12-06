@@ -48,6 +48,9 @@ class DatabaseConfiguration {
         config.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
         config.enforceForeignKeys(true);
         config.setBusyTimeout(5000);
+        // A deferred transaction that upgrades from reading to writing fails at once when another writer commits first,
+        // ignoring the busy timeout. Taking the write lock up front makes concurrent writers queue instead.
+        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
 
         var sqlite = new SQLiteDataSource(config);
         sqlite.setUrl("jdbc:sqlite:" + database.toUri().toASCIIString());

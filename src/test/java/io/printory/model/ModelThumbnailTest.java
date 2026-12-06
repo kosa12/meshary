@@ -28,6 +28,41 @@ class ModelThumbnailTest extends HttpIntegrationTest {
     private static final JsonMapper JSON = new JsonMapper();
 
     @Test
+    void onlyIfMissingKeepsAnExistingThumbnailAndOtherwiseBehavesLikeASave() throws Exception {
+        try (var admin = browser(); var member = browser()) {
+            signInOwner(admin);
+            var credentials = "username=thumbnail-auto&password=" + PASSWORD;
+            read(submit(admin, "/api/v1/admin/accounts", credentials + "&role=USER"), 201);
+            assertThat(submit(member, LOGIN, credentials).statusCode()).isEqualTo(204);
+            var modelId = read(submit(member, MODELS, "title=Automatic"), 201).path("id").asString();
+            var thumbnail = MODELS + "/" + modelId + "/thumbnail";
+            var automatic = png(0xff1166aa);
+            var chosen = png(0xffffaa11);
+
+            var first = read(send(member, put(thumbnail + "?onlyIfMissing=true", csrf(member), automatic)), 200);
+            assertThat(first.path("created").asBoolean()).isTrue();
+            assertThumbnail(member, thumbnail, 0xff1166aa);
+
+            var ignored = read(send(member, put(thumbnail + "?onlyIfMissing=true", csrf(member), chosen)), 200);
+            assertThat(ignored.path("created").asBoolean()).isFalse();
+            assertThat(ignored.path("updatedAt").asLong()).isEqualTo(first.path("updatedAt").asLong());
+            assertThumbnail(member, thumbnail, 0xff1166aa);
+
+            var replaced = read(send(member, put(thumbnail, csrf(member), chosen)), 200);
+            assertThat(replaced.path("created").asBoolean()).isTrue();
+            assertThumbnail(member, thumbnail, 0xffffaa11);
+            assertThat(read(send(member, put(thumbnail + "?onlyIfMissing=true", csrf(member), automatic)), 200)
+                    .path("created").asBoolean()).isFalse();
+            assertThumbnail(member, thumbnail, 0xffffaa11);
+
+            assertProblem(send(member, put(MODELS + "/" + java.util.UUID.randomUUID() + "/thumbnail?onlyIfMissing=true", csrf(member), automatic)),
+                    404, "model_not_found");
+            assertProblem(send(admin, put(thumbnail + "?onlyIfMissing=true", csrf(admin), automatic)), 404, "model_not_found");
+            assertProblem(send(member, put(thumbnail + "?onlyIfMissing=true", csrf(member), new byte[]{1, 2, 3})), 400, "invalid_thumbnail");
+        }
+    }
+
+    @Test
     void onlyTheModelOwnerCanSaveAndReadItsThumbnail() throws Exception {
         try (var admin = browser(); var member = browser(); var anonymous = browser()) {
             signInOwner(admin);

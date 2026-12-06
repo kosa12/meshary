@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
 import { useConfirm } from '../../components/ConfirmDialog'
 import { DraftFiles } from '../files'
+import { ImportPanel } from '../import'
 import { fetchLabels, LabelManager, ModelLabels, type LabelRef } from '../labels'
 import { noFilters, queryString, type Filters } from './filters'
 import { BulkBar, type BulkAction } from './BulkBar'
@@ -28,6 +29,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [collectionOptions, setCollectionOptions] = useState<LabelRef[]>([])
   const [tagOptions, setTagOptions] = useState<LabelRef[]>([])
   const [labelVersion, setLabelVersion] = useState(0)
+  const [importing, setImporting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const { confirm, dialog } = useConfirm()
 
@@ -180,18 +182,20 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   }
 
   const model = editor?.model
-  const locked = busy || loading || editor !== null || openFiles !== null || openLabels !== null
+  const locked = busy || loading || editor !== null || importing || openFiles !== null || openLabels !== null
   return (
     <section aria-labelledby="library-title">
       <h2 id="library-title">Your library</h2>
       {dialog}
-      {!editor && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
+      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
+      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setImporting(true) }}>Import</button>}
+      {importing && <ImportPanel refreshSession={refreshSession} close={(changed) => { setImporting(false); if (changed) void load(0) }} />}
       {editor && <ModelForm model={model} busy={busy} onSubmit={save} onCancel={() => { setEditor(null); setError('') }} />}
-      {!editor && <LibraryFilters filters={filters} search={search} active={applied.current !== ''} loading={loading}
+      {!editor && !importing && <LibraryFilters filters={filters} search={search} active={applied.current !== ''} loading={loading}
         collections={collectionOptions} tags={tagOptions} onSearchChange={setSearch}
         onSearch={() => apply({ ...filters, q: search.trim() })} onApply={apply} />}
-      {!editor && <LabelManager refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); void load(page) }} />}
-      {!editor && results !== null && results.items.length > 0 && <BulkBar selected={selected.size} visible={results.items.length}
+      {!editor && !importing && <LabelManager refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); void load(page) }} />}
+      {!editor && !importing && results !== null && results.items.length > 0 && <BulkBar selected={selected.size} visible={results.items.length}
         busy={busy || loading} collections={collectionOptions} tags={tagOptions}
         onSelectAll={() => setSelected(new Set(results.items.map((item) => item.id)))} onClear={() => setSelected(new Set())} onApply={bulk} />}
       {error && <p role="alert">{error}</p>}

@@ -6,6 +6,7 @@ import { PreviewBoundary } from '../viewer/PreviewBoundary'
 import { StoredFileList } from './StoredFileList'
 import { UploadList } from './UploadList'
 import type { DraftFile, FileMetadata, PendingFile, UploadItem } from './types'
+import { ensureThumbnail } from '../thumbnails'
 import { upload } from './upload'
 
 const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
@@ -80,9 +81,14 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
         })
       }
     }
+    const aborted = Array.from(controllers.current.values()).some((controller) => controller.signal.aborted)
     controllers.current.clear()
     setRunning(false)
     await load()
+    if (!aborted) {
+      const automatic = await ensureThumbnail(modelId, draftId)
+      if (automatic.result === 'created') thumbnailSaved(automatic.updatedAt)
+    }
   }
 
   function select(selection: FileList | null) {
