@@ -263,4 +263,29 @@ describe('ModelLibrary', () => {
     expect(screen.getByRole('button', { name: 'Files for Fresh' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Files for Released' })).toBeNull()
   })
+
+  test('starts a new draft from a published model and opens its files', async () => {
+    let drafted = false
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision: 1, draftId: drafted ? 'd9' : null })])],
+      ['POST', /\/models\/b\/drafts$/, () => { drafted = true; return json({ id: 'd9', baseRevisionId: 'r1', fileCount: 2 }, 201) }],
+      ['GET', /\/drafts\/d9\/files$/, () => []])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await user.click(await screen.findByRole('button', { name: 'New draft for Released' }))
+    expect(await screen.findByRole('region', { name: 'Draft files' })).toBeTruthy()
+    expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/models/b/drafts'))).toBe(true)
+    expect(screen.queryByRole('button', { name: 'New draft for Released' })).toBeNull()
+    expect(screen.getByText('New draft')).toBeTruthy()
+  })
+
+  test('shows why a new draft could not be started', async () => {
+    installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision: 1, draftId: null })])],
+      ['POST', /\/models\/b\/drafts$/, () => problem(409, 'This model already has a draft.')])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await user.click(await screen.findByRole('button', { name: 'New draft for Released' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('already has a draft')
+  })
 })

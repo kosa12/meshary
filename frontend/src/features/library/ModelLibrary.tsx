@@ -103,6 +103,23 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
     }
   }
 
+  async function startDraft(item: LibraryModel) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await write('POST', `/models/${item.id}/drafts`)
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      await load(page)
+      setOpenFiles(item.id)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not start a new draft.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function toggleFavorite(item: LibraryModel) {
     setBusy(true)
     setError('')
@@ -206,7 +223,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
       {results?.items.map((item) => (
         <ModelCard key={item.id} item={item} disabled={locked} selected={selected.has(item.id)}
           onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={openFiles === item.id}
-          onFiles={() => setOpenFiles(item.id)} onFavorite={() => void toggleFavorite(item)}
+          onFiles={() => setOpenFiles(item.id)} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
           onOrganize={() => setOpenLabels(item.id)} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
           {openLabels === item.id && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
             tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => setOpenLabels(null)} />}

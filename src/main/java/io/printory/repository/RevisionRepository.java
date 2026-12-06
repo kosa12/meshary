@@ -1,12 +1,18 @@
 package io.printory.repository;
 
+import io.printory.exception.DraftExistsException;
 import io.printory.exception.DraftNotFoundException;
 import io.printory.exception.EmptyRevisionException;
+import io.printory.exception.ModelNotFoundException;
+import io.printory.exception.RevisionNotFoundException;
+import io.printory.model.Ids;
+import io.printory.model.NewDraft;
 import io.printory.model.PublishedRevision;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.exception.IntegrityConstraintViolationException;
 import org.springframework.stereotype.Repository;
 
 import static io.printory.database.generated.Tables.MODELS;
@@ -57,5 +63,49 @@ public class RevisionRepository {
                     .where(MODELS.ID.eq(model.toString()).and(MODELS.OWNER_ID.eq(owner.toString()))).execute();
             return new PublishedRevision(draft, sequence, changelog, now, fileCount);
         });
+    }
+
+    /**
+     * Starts the model's draft as a copy of a published revision's file references (no bytes are copied).
+     * {@code from} defaults to the current revision.
+     */
+    public NewDraft createDraft(UUID owner, UUID model, UUID from) {
+        try {
+            return database.transactionResult(configuration -> {
+                var sql = configuration.dsl();
+                var current = sql.select(MODELS.CURRENT_REVISION_ID).from(MODELS)
+                        .where(MODELS.ID.eq(model.toString()).and(MODELS.OWNER_ID.eq(owner.toString())))
+                        .fetchOptional().orElseThrow(ModelNotFoundException::new).value1();
+                if (sql.fetchExists(selectOne().from(REVISIONS).where(REVISIONS.MODEL_ID.eq(model.toString())
+                        .and(REVISIONS.STATE.eq(ModelRepository.DRAFT))))) {
+                    throw new DraftExistsException();
+                }
+                var base = from != null ? from.toString() : current;
+                if (base == null || !sql.fetchExists(selectOne().from(REVISIONS).where(REVISIONS.ID.eq(base)
+                        .and(REVISIONS.MODEL_ID.eq(model.toString())).and(REVISIONS.STATE.eq(PUBLISHED))))) {
+                    throw new RevisionNotFoundException();
+                }
+                var now = System.currentTimeMillis();
+                var draft = Ids.next();
+                sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT,
+                        REVISIONS.BASE_REVISION_ID).values(draft.toString(), model.toString(), ModelRepository.DRAFT, now, base)
+                        .execute();
+                var copied = sql.insertInto(REVISION_FILES, REVISION_FILES.REVISION_ID, REVISION_FILES.ID,
+                                REVISION_FILES.MODEL_ID, REVISION_FILES.OWNER_ID, REVISION_FILES.BLOB_ID,
+                                REVISION_FILES.RELATIVE_PATH, REVISION_FILES.KIND, REVISION_FILES.CREATED_AT)
+                        .select(sql.select(val(draft.toString()), REVISION_FILES.ID, REVISION_FILES.MODEL_ID,
+                                        REVISION_FILES.OWNER_ID, REVISION_FILES.BLOB_ID, REVISION_FILES.RELATIVE_PATH,
+                                        REVISION_FILES.KIND, REVISION_FILES.CREATED_AT)
+                                .from(REVISION_FILES).where(REVISION_FILES.REVISION_ID.eq(base)
+                                        .and(REVISION_FILES.OWNER_ID.eq(owner.toString()))))
+                        .execute();
+                sql.update(MODELS).set(MODELS.UPDATED_AT, greatest(MODELS.UPDATED_AT, val(now)))
+                        .where(MODELS.ID.eq(model.toString())).execute();
+                return new NewDraft(draft, UUID.fromString(base), copied);
+            });
+        } catch (IntegrityConstraintViolationException concurrent) {
+            // The one-draft-per-model index rejected a simultaneous request.
+            throw new DraftExistsException();
+        }
     }
 }

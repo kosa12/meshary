@@ -124,6 +124,105 @@ class RevisionPublishTest extends HttpIntegrationTest {
         }
     }
 
+    @Test
+    void aNewDraftCopiesTheCurrentRevisionsFilesAndPublishesAsTheNextRevision() throws Exception {
+        try (var admin = browser(); var member = member(admin)) {
+            var model = createModel(member, "Evolving");
+            var id = model.path("id").asString();
+            var first = publishedWith(member, id, model.path("draftId").asString(), "a.stl", "b.stl");
+            assertThat(first.path("sequence").asInt()).isEqualTo(1);
+
+            var started = send(member, post("/api/v1/models/" + id + "/drafts", csrf(member), ""));
+            assertThat(started.statusCode()).isEqualTo(201);
+            var draft = JSON.readTree(started.body());
+            assertThat(draft.path("fileCount").asInt()).isEqualTo(2);
+            assertThat(draft.path("baseRevisionId").asString()).isEqualTo(first.path("id").asString());
+            var shown = JSON.readTree(get(member, "/api/v1/models/" + id).body());
+            assertThat(shown.path("draftId").asString()).isEqualTo(draft.path("id").asString());
+            assertThat(shown.path("revision").asInt()).isEqualTo(1);
+
+            var files = JSON.readTree(get(member, "/api/v1/models/" + id + "/drafts/" + draft.path("id").asString() + "/files").body());
+            assertThat(files).hasSize(2);
+            assertThat(files.valueStream().map(file -> file.path("path").asString())).containsExactlyInAnyOrder("a.stl", "b.stl");
+
+            assertThat(upload(member, id, draft.path("id").asString(), UUID.randomUUID().toString(), "c.stl", new byte[]{9}).statusCode()).isEqualTo(201);
+            var second = JSON.readTree(publish(member, id, draft.path("id").asString(), "changelog=Added+c").body());
+            assertThat(second.path("sequence").asInt()).isEqualTo(2);
+            assertThat(second.path("fileCount").asInt()).isEqualTo(3);
+            assertThat(JSON.readTree(get(member, "/api/v1/models/" + id).body()).path("revision").asInt()).isEqualTo(2);
+
+            try (var connection = DriverManager.getConnection("jdbc:sqlite:" + dataDir.resolve("database/printory.db"));
+                 var statement = connection.createStatement()) {
+                var counts = statement.executeQuery("SELECT r.sequence, count(f.id), r.base_revision_id FROM revisions r"
+                        + " LEFT JOIN revision_files f ON f.revision_id = r.id WHERE r.model_id = '" + id + "' GROUP BY r.id ORDER BY r.sequence");
+                assertThat(counts.next()).isTrue();
+                assertThat(counts.getInt(2)).isEqualTo(2);
+                assertThat(counts.next()).isTrue();
+                assertThat(counts.getInt(2)).isEqualTo(3);
+                assertThat(counts.getString(3)).isEqualTo(first.path("id").asString());
+            }
+
+            // Starting again from the older revision copies only its files.
+            var older = JSON.readTree(send(member, post("/api/v1/models/" + id + "/drafts?revision=" + first.path("id").asString(),
+                    csrf(member), "")).body());
+            assertThat(older.path("fileCount").asInt()).isEqualTo(2);
+            assertThat(older.path("baseRevisionId").asString()).isEqualTo(first.path("id").asString());
+        }
+    }
+
+    @Test
+    void startingADraftIsRefusedWhenOneExistsOrTheRevisionIsNotYours() throws Exception {
+        try (var admin = browser(); var member = member(admin); var other = member(admin)) {
+            var model = createModel(member, "Single draft");
+            var id = model.path("id").asString();
+            var draft = model.path("draftId").asString();
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts", csrf(member), "")), 409, "draft_exists");
+            var first = publishedWith(member, id, draft, "a.stl");
+            var other1 = createModel(other, "Theirs");
+            var theirs = publishedWith(other, other1.path("id").asString(), other1.path("draftId").asString(), "t.stl");
+
+            assertProblem(send(other, post("/api/v1/models/" + id + "/drafts", csrf(other), "")), 404, "model_not_found");
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts", null, "")), 403, "csrf_validation_failed");
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts?revision=" + UUID.randomUUID(), csrf(member), "")),
+                    404, "revision_not_found");
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts?revision=" + theirs.path("id").asString(), csrf(member), "")),
+                    404, "revision_not_found");
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts?revision=not-a-uuid", csrf(member), "")), 400, "invalid_request");
+            assertThat(JSON.readTree(get(member, "/api/v1/models/" + id).body()).path("draftId").isNull()).isTrue();
+
+            assertThat(send(member, post("/api/v1/models/" + id + "/drafts?revision=" + first.path("id").asString(), csrf(member), "")).statusCode())
+                    .isEqualTo(201);
+            assertProblem(send(member, post("/api/v1/models/" + id + "/drafts", csrf(member), "")), 409, "draft_exists");
+        }
+    }
+
+    @Test
+    void concurrentDraftStartsCreateExactlyOneDraft() throws Exception {
+        try (var admin = browser(); var member = member(admin)) {
+            var model = createModel(member, "Draft race");
+            var id = model.path("id").asString();
+            publishedWith(member, id, model.path("draftId").asString(), "a.stl");
+            var token = csrf(member);
+            var tasks = java.util.stream.IntStream.range(0, 4).mapToObj(i -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return send(member, post("/api/v1/models/" + id + "/drafts", token, "")).statusCode();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            })).toList();
+            assertThat(tasks.stream().map(java.util.concurrent.CompletableFuture::join).sorted().toList()).containsExactly(201, 409, 409, 409);
+        }
+    }
+
+    private JsonNode publishedWith(HttpClient client, String model, String draft, String... paths) throws Exception {
+        for (var path : paths) {
+            assertThat(upload(client, model, draft, UUID.randomUUID().toString(), path, path.getBytes(UTF_8)).statusCode()).isEqualTo(201);
+        }
+        var response = publish(client, model, draft, "");
+        assertThat(response.statusCode()).isEqualTo(201);
+        return JSON.readTree(response.body());
+    }
+
     private JsonNode createModel(HttpClient client, String title) throws Exception {
         var response = send(client, post("/api/v1/models", csrf(client), "title=" + enc(title)));
         assertThat(response.statusCode()).isEqualTo(201);
