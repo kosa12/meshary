@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, requireSuccess } from '../../api/client'
 import { formatBytes } from './formatBytes'
@@ -47,24 +48,31 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
 
   const library = overview?.library
   return (
-    <section aria-labelledby="admin-overview-title">
-      <h2 id="admin-overview-title">Storage overview</h2>
+    <section aria-labelledby="admin-overview-title" className="settings-section" id="settings-storage">
+      <header className="settings-section-head">
+        <div>
+          <h2 id="admin-overview-title">Storage overview</h2>
+          <p>How much this Meshary stores, and the space left on its disk.</p>
+        </div>
+        <button type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" />{error ? 'Retry' : 'Refresh overview'}</button>
+      </header>
       {loading && <p role="status">Loading storage overview…</p>}
       {error && <p role="alert">{error}</p>}
       {overview && library && (
-        <dl className="storage-overview">
-          <dt>Meshary version</dt><dd>{overview.version}</dd>
-          <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
-          <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
-          <dt>Accounts</dt><dd>{library.accounts.toLocaleString()}</dd>
-          <dt>Models</dt><dd>{library.models.toLocaleString()}</dd>
-          <dt>File references</dt><dd>{library.files.toLocaleString()}</dd>
-          <dt>Referenced file bytes</dt><dd>{formatBytes(library.logicalBytes)}</dd>
-          <dt>Stored original bytes</dt><dd>{formatBytes(library.storedOriginalBytes)}</dd>
-          <dt>Unavailable originals</dt><dd>{library.unavailableOriginals.toLocaleString()}</dd>
-        </dl>
+        <div className="settings-panel">
+          <dl className="storage-overview">
+            <dt>Meshary version</dt><dd>{overview.version}</dd>
+            <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
+            <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
+            <dt>Accounts</dt><dd>{library.accounts.toLocaleString()}</dd>
+            <dt>Models</dt><dd>{library.models.toLocaleString()}</dd>
+            <dt>File references</dt><dd>{library.files.toLocaleString()}</dd>
+            <dt>Referenced file bytes</dt><dd>{formatBytes(library.logicalBytes)}</dd>
+            <dt>Stored original bytes</dt><dd>{formatBytes(library.storedOriginalBytes)}</dd>
+            <dt>Unavailable originals</dt><dd>{library.unavailableOriginals.toLocaleString()}</dd>
+          </dl>
+        </div>
       )}
-      <button type="button" disabled={loading} onClick={() => void load()}>{error ? 'Retry' : 'Refresh overview'}</button>
     </section>
   )
 }

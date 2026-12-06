@@ -1,9 +1,12 @@
+import { Toast } from '../../components/Toast'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { FolderUp, ImageUp, Paperclip, X } from 'lucide-react'
 import { api, csrfHeader, requireSuccess } from '../../api/client'
 import { uuidV7 } from '../../lib/uuidV7'
 import type { ExtractionReport, MeshFormat } from '../viewer/meshPreview'
 import { PreviewBoundary } from '../viewer/PreviewBoundary'
 import { useConfirm } from '../../components/ConfirmDialog'
+import { meshFormat } from '../viewer/meshPreview'
 import { PublishForm } from './PublishForm'
 import { StoredFileList } from './StoredFileList'
 import { UploadList } from './UploadList'
@@ -13,9 +16,11 @@ import { upload } from './upload'
 
 const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
-export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved, published }: {
+export function DraftFiles({ modelId, draftId, autoPreview = false, close, refreshSession, thumbnailSaved, published }: {
   modelId: string
   draftId: string
+  /** Opens the first previewable file as soon as the list has loaded. */
+  autoPreview?: boolean
   close: () => void
   refreshSession: () => Promise<void>
   thumbnailSaved: (version: number) => void
@@ -34,6 +39,7 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
   const { confirm, dialog } = useConfirm()
   const [thumbnailFeedback, setThumbnailFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
+  const previewPending = useRef(autoPreview)
 
   async function load(signal?: AbortSignal) {
     setLoading(true)
@@ -42,7 +48,14 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
       const response = await fetch(base, { signal })
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
-      setFiles(await response.json() as DraftFile[])
+      const loaded = await response.json() as DraftFile[]
+      setFiles(loaded)
+      if (previewPending.current) {
+        previewPending.current = false
+        const first = loaded.find((file) => meshFormat(file.path))
+        const format = first && meshFormat(first.path)
+        if (first && format) setPreview({ ...first, format })
+      }
     } catch (failure) {
       if (!signal?.aborted) setError(failure instanceof Error ? failure.message : 'Could not load draft files.')
     } finally {
@@ -168,20 +181,27 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
       event.preventDefault()
       if (!running && !loading) select(event.dataTransfer.files)
     }}>
-      <h4>Draft files</h4>
+      <div className="panel-head">
+        <h4>Draft files</h4>
+        <button type="button" className="close-button" aria-label="Close files" title="Close files" disabled={running || thumbnailBusy} onClick={close}>
+          <X size={16} aria-hidden="true" />Close
+        </button>
+      </div>
       <div className="file-drop">
         <p>Drop files here or choose files to upload.</p>
-        <label>Choose files<input type="file" multiple disabled={running || loading} onChange={(event) => {
+        <div className="pick-row">
+        <label className="file-pick"><Paperclip size={16} aria-hidden="true" />Choose files<input type="file" multiple disabled={running || loading} onChange={(event) => {
           select(event.currentTarget.files)
           event.currentTarget.value = ''
         }} /></label>
         {'webkitdirectory' in HTMLInputElement.prototype && (
-          <label>Choose a folder<input type="file" webkitdirectory="" multiple disabled={running || loading}
+          <label className="file-pick"><FolderUp size={16} aria-hidden="true" />Choose a folder<input type="file" webkitdirectory="" multiple disabled={running || loading}
             onChange={(event) => {
               select(event.currentTarget.files)
               event.currentTarget.value = ''
             }} /></label>
         )}
+        </div>
       </div>
       <UploadList items={items} locked={running || loading} onRetry={(item) => void send([item])} onCancel={(item) => {
         controllers.current.get(item.id)?.abort()
@@ -190,10 +210,11 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
       {loading && <p role="status">Loading draft files…</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
       {!loading && files?.length === 0 && <p>No files in this draft.</p>}
-      {files && <StoredFileList base={base} files={files} onPreview={setPreview} onRemove={(file) => void remove(file)} locked={running || loading} />}
+      {files && <StoredFileList base={base} files={files} previewId={preview?.id} onPreview={setPreview} onClosePreview={() => setPreview(null)} onRemove={(file) => void remove(file)} locked={running || loading} />}
       {preview && <section aria-label={`Preview of ${preview.path}`}>
-        <h5 className="file-path">{preview.path}</h5>
-        <button type="button" onClick={() => setPreview(null)}>Close preview</button>
+        <div className="panel-head">
+          <h5 className="file-path">{preview.path}</h5>
+        </div>
         <PreviewBoundary key={preview.id}>
           <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
             <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format}
@@ -202,21 +223,20 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
           </Suspense>
         </PreviewBoundary>
       </section>}
-      <p><label>Choose thumbnail PNG (up to 512 × 512 pixels)
+      <p className="thumbnail-pick"><label className="file-pick quiet"><ImageUp size={16} aria-hidden="true" />Choose thumbnail PNG (up to 512 × 512 pixels)
         <input type="file" accept="image/png,.png" disabled={thumbnailBusy} onChange={(event) => {
           const image = event.currentTarget.files?.[0]
           if (image) void saveThumbnail(image)
           event.currentTarget.value = ''
         }} />
       </label></p>
-      {metadataError && <p role="alert">{metadataError}</p>}
-      {removeError && <p role="alert">{removeError}</p>}
+      {metadataError && <Toast tone="error" onClose={() => setMetadataError('')}>{metadataError}</Toast>}
+      {removeError && <Toast tone="error" onClose={() => setRemoveError('')}>{removeError}</Toast>}
       {dialog}
       {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
-      {thumbnailFeedback && <p role={thumbnailFeedback.error ? 'alert' : 'status'}>{thumbnailFeedback.message}</p>}
+      {thumbnailFeedback && <Toast tone={thumbnailFeedback.error ? 'error' : 'success'} onClose={() => setThumbnailFeedback(null)}>{thumbnailFeedback.message}</Toast>}
       <PublishForm modelId={modelId} draftId={draftId} disabled={running || loading || thumbnailBusy}
         hasFiles={(files?.length ?? 0) > 0} published={published} refreshSession={refreshSession} />
-      <button type="button" disabled={running || thumbnailBusy} onClick={close}>Close files</button>
     </section>
   )
 }

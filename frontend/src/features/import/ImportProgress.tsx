@@ -22,9 +22,9 @@ export function ImportProgress({ groups, running, onCancel, onRetry, onDone }: {
           : `${groups.length - problems} of ${groups.length} models imported; ${problems} need attention.`}
       </p>
       <progress max={groups.length} value={finished} aria-label="Import progress" />
-      <ul aria-label="Import results">
+      <ul aria-label="Import results" className="import-list">
         {groups.map((group, index) => (
-          <li key={group.key}>
+          <li key={group.key} className="import-row">
             <strong>{group.title}</strong> {labels[statuses[index]]}
             {group.error && <span role="alert"> {group.error}</span>}
             {group.files.some((file) => file.status === 'failed' || file.status === 'cancelled') && (

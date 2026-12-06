@@ -72,5 +72,5 @@ export function useSession() {
     }
   }
 
-  return { screen, user, busy, error, refresh, submit, signOut }
+  return { screen, user, busy, error, clearError: () => setError(''), refresh, submit, signOut }
 }

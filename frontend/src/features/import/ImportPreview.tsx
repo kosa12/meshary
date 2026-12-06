@@ -22,11 +22,11 @@ export function ImportPreview({ groups, mode, skipped, onMode, onChange, onStart
       </fieldset>
       {skipped > 0 && <p role="status">{skipped} {skipped === 1 ? 'file is' : 'files are'} not a supported type and will be skipped.</p>}
       {groups.length === 0 && <p>No supported files were found in your selection.</p>}
-      <ul aria-label="Models to import">
+      <ul aria-label="Models to import" className="import-list">
         {groups.map((group) => {
           const supported = group.files.filter((file) => file.supported)
           return (
-            <li key={group.key}>
+            <li key={group.key} className="import-row">
               <label className="check"><input type="checkbox" checked={group.included} aria-label={`Import ${group.title || 'untitled'}`}
                 onChange={(event) => onChange(group.key, { included: event.target.checked })} /> Import</label>
               <label>Title<input value={group.title} maxLength={120} disabled={!group.included}

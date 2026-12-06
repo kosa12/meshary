@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
+import { Camera, Focus, Maximize, RotateCcw } from 'lucide-react'
 import { OrbitControls } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three'
 import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
@@ -131,22 +132,25 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
   return (
     <div ref={viewport} className="mesh-viewport">
       <div className="mesh-toolbar">
-        <button type="button" onClick={() => setView({ reset: false })}>Fit view</button>
-        <button type="button" onClick={() => setView({ reset: true })}>Reset view</button>
-        <button type="button" disabled={capturing || thumbnailBusy} onClick={() => void saveView()}>Use view as thumbnail</button>
-        {document.fullscreenEnabled && <button type="button" onClick={() => void toggleFullscreen()}>Toggle fullscreen</button>}
-        <label><input type="checkbox" checked={options.wireframe}
-          onChange={(event) => setOptions({ ...options, wireframe: event.target.checked })} /> Wireframe</label>
-        <label><input type="checkbox" checked={options.grid}
-          onChange={(event) => setOptions({ ...options, grid: event.target.checked })} /> Grid</label>
-        <label><input type="checkbox" checked={options.axes}
-          onChange={(event) => setOptions({ ...options, axes: event.target.checked })} /> Axes</label>
-        <label>Color <input type="color" value={options.color}
-          onChange={(event) => setOptions({ ...options, color: event.target.value })} /></label>
+        <div className="mesh-tools">
+          <button type="button" className="icon-button" aria-label="Fit view" title="Fit view" onClick={() => setView({ reset: false })}><Focus size={16} aria-hidden="true" /></button>
+          <button type="button" className="icon-button" aria-label="Reset view" title="Reset view" onClick={() => setView({ reset: true })}><RotateCcw size={16} aria-hidden="true" /></button>
+          {document.fullscreenEnabled && <button type="button" className="icon-button" aria-label="Toggle fullscreen" title="Toggle fullscreen" onClick={() => void toggleFullscreen()}><Maximize size={16} aria-hidden="true" /></button>}
+        </div>
+        <div className="mesh-tools">
+          <label className="toggle"><input type="checkbox" checked={options.wireframe}
+            onChange={(event) => setOptions({ ...options, wireframe: event.target.checked })} /> Wireframe</label>
+          <label className="toggle"><input type="checkbox" checked={options.grid}
+            onChange={(event) => setOptions({ ...options, grid: event.target.checked })} /> Grid</label>
+          <label className="toggle"><input type="checkbox" checked={options.axes}
+            onChange={(event) => setOptions({ ...options, axes: event.target.checked })} /> Axes</label>
+          <label className="swatch" title="Model color"><span className="visually-hidden">Color</span><input type="color" value={options.color}
+            onChange={(event) => setOptions({ ...options, color: event.target.value })} /></label>
+        </div>
+        <button type="button" className="thumb-button" disabled={capturing || thumbnailBusy} onClick={() => void saveView()}><Camera size={16} aria-hidden="true" />Use view as thumbnail</button>
       </div>
       {fullscreenError && <p role="alert">{fullscreenError}</p>}
       {captureError && <p role="alert">{captureError}</p>}
-      <p className="mesh-help">Drag to orbit, right-drag or use arrow keys to pan, and scroll to zoom.</p>
       <div className="mesh-canvas">
         <Canvas frameloop="demand" dpr={[1, 2]}
           camera={{ position: [3, -4, 3], up: [0, 0, 1], fov: 45, near: 0.01, far: 300 }}
@@ -157,6 +161,7 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
           <MeshScene mesh={mesh} options={options} view={view} capture={capture} />
         </Canvas>
       </div>
+      <p className="mesh-help">Drag to orbit, right-drag or use arrow keys to pan, and scroll to zoom.</p>
     </div>
   )
 }
@@ -188,7 +193,7 @@ function ThreeMfDetails({ info, onThumbnail, thumbnailBusy }: {
   ]
   return (
     <>
-      <dl className="mesh-measurements">
+      <dl className="mesh-measurements slicer-details">
         {rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></Fragment>)}
       </dl>
       <p>3MF previews show geometry only. Colors, materials, textures, modifiers and print settings are not shown. Printer details and print estimates appear only when a supported slicer saved them.</p>

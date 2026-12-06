@@ -96,10 +96,9 @@ function KindManager({ kind, refreshSession, changed }: { kind: LabelKind; refre
 
 export function LabelManager({ refreshSession, changed }: { refreshSession: () => Promise<void>; changed: () => void }) {
   return (
-    <details>
-      <summary>Manage collections and tags</summary>
+    <div className="label-manager">
       <KindManager kind="collections" refreshSession={refreshSession} changed={changed} />
       <KindManager kind="tags" refreshSession={refreshSession} changed={changed} />
-    </details>
+    </div>
   )
 }

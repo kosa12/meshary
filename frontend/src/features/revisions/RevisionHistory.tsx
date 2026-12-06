@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { api, requireSuccess, write } from '../../api/client'
 import { fileKinds, type DraftFile } from '../files'
 
@@ -72,16 +73,23 @@ export function RevisionHistory({ modelId, title, close, changed, refreshSession
 
   return (
     <section aria-label={`Revision history of ${title}`}>
-      <h4>Revision history</h4>
+      <div className="panel-head">
+        <h4>Revision history</h4>
+        <button type="button" className="close-button" aria-label="Close history" title="Close history" disabled={busy} onClick={close}>
+          <X size={16} aria-hidden="true" />Close
+        </button>
+      </div>
       {!revisions && !error && <p role="status">Loading revisions…</p>}
       {error && <p role="alert">{error}</p>}
       {revisions?.length === 0 && <p>This model has no published revisions yet.</p>}
       <ol aria-label="Revisions" className="revisions">
         {revisions?.map((revision) => (
-          <li key={revision.id}>
-            <strong>r{revision.sequence}</strong>{revision.current && <> <em>(current)</em></>}{' '}
-            <time dateTime={new Date(revision.publishedAt).toISOString()}>{new Date(revision.publishedAt).toLocaleString()}</time>
-            {' · '}{revision.fileCount} {revision.fileCount === 1 ? 'file' : 'files'}
+          <li key={revision.id} className={revision.current ? 'revision current' : 'revision'}>
+            <div className="revision-head">
+              <strong className="revision-id">r{revision.sequence}</strong>{revision.current && <span className="badge">(current)</span>}
+              <time dateTime={new Date(revision.publishedAt).toISOString()}>{new Date(revision.publishedAt).toLocaleString()}</time>
+              <span className="revision-count">{revision.fileCount} {revision.fileCount === 1 ? 'file' : 'files'}</span>
+            </div>
             {revision.changelog && <p className="model-description">{revision.changelog}</p>}
             <div className="model-actions">
               <button type="button" disabled={busy} aria-expanded={opened?.revision === revision.id}
@@ -92,7 +100,7 @@ export function RevisionHistory({ modelId, title, close, changed, refreshSession
                 aria-label={`Make r${revision.sequence} current`}>Make current</button>}
             </div>
             {opened?.revision === revision.id && (
-              <ul aria-label={`Files of r${revision.sequence}`}>
+              <ul aria-label={`Files of r${revision.sequence}`} className="revision-files">
                 {opened.files.map((file) => (
                   <li key={file.id}>
                     <a className="file-path" href={`${base}/${revision.id}/files/${file.id}`} download>{file.path}</a>{' '}
@@ -104,7 +112,6 @@ export function RevisionHistory({ modelId, title, close, changed, refreshSession
           </li>
         ))}
       </ol>
-      <button type="button" disabled={busy} onClick={close}>Close history</button>
     </section>
   )
 }

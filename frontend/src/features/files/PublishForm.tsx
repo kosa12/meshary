@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { requireSuccess, write } from '../../api/client'
 import { useConfirm } from '../../components/ConfirmDialog'
@@ -49,7 +50,7 @@ export function PublishForm({ modelId, draftId, disabled, hasFiles, published, r
       <button type="submit" disabled={disabled || busy || !hasFiles}>Publish revision</button>
       {!hasFiles && <p>Add at least one file to publish.</p>}
       {busy && <p role="status">Publishing…</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <Toast tone="error" onClose={() => setError('')}>{error}</Toast>}
       {dialog}
     </form>
   )

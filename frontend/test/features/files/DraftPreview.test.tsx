@@ -84,4 +84,17 @@ describe('PreviewBoundary', () => {
       console.error = quiet
     }
   })
+
+  test('autoPreview opens the first previewable file once the list loads, skipping other files', async () => {
+    installFetch(['GET', /\/drafts\/d1\/files$/, () => [{ ...file, id: 'f0', path: 'notes.pdf', kind: 'DOCUMENT', format: 'pdf' }, file]])
+    render(<DraftFiles {...props} autoPreview />)
+    expect((await screen.findByTestId('viewer')).textContent).toContain('/files/f1')
+  })
+
+  test('autoPreview with no previewable file just lists the files', async () => {
+    installFetch(['GET', /\/drafts\/d1\/files$/, () => [{ ...file, id: 'f0', path: 'notes.pdf', kind: 'DOCUMENT', format: 'pdf' }]])
+    render(<DraftFiles {...props} autoPreview />)
+    expect(await screen.findByRole('list', { name: 'Stored files' })).toBeTruthy()
+    expect(screen.queryByTestId('viewer')).toBeNull()
+  })
 })

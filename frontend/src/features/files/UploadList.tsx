@@ -8,9 +8,9 @@ export function UploadList({ items, locked, onCancel, onRetry }: {
 }) {
   if (items.length === 0) return null
   return (
-    <ul aria-label="Uploads">
+    <ul aria-label="Uploads" className="upload-list">
       {items.map((item) => (
-        <li key={item.id}>
+        <li key={item.id} className="upload-row">
           <span className="file-path">{item.path}</span>{' '}
           {item.status === 'waiting' && 'Waiting'}
           {item.status === 'sending' && (

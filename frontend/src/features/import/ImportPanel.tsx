@@ -1,3 +1,4 @@
+import { FolderUp, Paperclip } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { isSupported, MAX_FILES, planImport, readFiles, type GroupMode, type ImportFile } from './grouping'
 import { ImportPreview, type PreviewGroup } from './ImportPreview'
@@ -76,12 +77,14 @@ export function ImportPanel({ refreshSession, close }: { refreshSession: () => P
       <h3>Import models</h3>
       {error && <p role="alert">{error}</p>}
       {phase === 'choose' && (
-        <div>
+        <div className="file-drop import-choose">
           <p>Choose a folder or several files. You can review how they are grouped before anything is created.</p>
-          <label>Choose a folder<input type="file" multiple onChange={(event) => { choose(event.currentTarget.files); event.currentTarget.value = '' }}
+          <div className="pick-row">
+          <label className="file-pick"><FolderUp size={16} aria-hidden="true" />Choose a folder<input type="file" multiple onChange={(event) => { choose(event.currentTarget.files); event.currentTarget.value = '' }}
             {...{ webkitdirectory: '' }} /></label>
-          <label>Choose files<input type="file" multiple onChange={(event) => { choose(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
+          <label className="file-pick"><Paperclip size={16} aria-hidden="true" />Choose files<input type="file" multiple onChange={(event) => { choose(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
           <button type="button" onClick={() => close(false)}>Cancel</button>
+          </div>
         </div>
       )}
       {phase === 'preview' && (

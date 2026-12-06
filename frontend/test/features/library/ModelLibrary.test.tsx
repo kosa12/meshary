@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ModelLibrary } from '../../../src/features/library'
 import { FakeXhr } from '../../support/fakeXhr'
@@ -307,5 +307,123 @@ describe('ModelLibrary', () => {
     expect(await screen.findByText('Published r1')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Close history' }))
     expect(screen.queryByRole('region', { name: 'Revision history of Released' })).toBeNull()
+  })
+
+  test('creates a model with files in one step and uploads them into its draft', async () => {
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page([])],
+      ['GET', /\/models\/m9$/, () => model({ id: 'm9', thumbnailUpdatedAt: 1 })],
+      ['POST', /\/models$/, () => json(model({ id: 'm9', draftId: 'd9', title: 'With files' }), 201)])
+    const realXhr = globalThis.XMLHttpRequest
+    FakeXhr.instances = []
+    FakeXhr.outcome = (xhr) => xhr.finish(201)
+    globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest
+    try {
+      const user = userEvent.setup()
+      render(<ModelLibrary refreshSession={noRefresh} />)
+      await screen.findByText('Your library is empty.')
+      await user.click(screen.getByRole('button', { name: 'New model' }))
+      await user.type(screen.getByLabelText('Title'), 'With files')
+      await user.upload(screen.getByLabelText('Choose files'), new File(['solid'], 'gear.stl'))
+      expect(screen.getByRole('list', { name: 'Files to upload' }).textContent).toContain('gear.stl')
+      await user.click(screen.getByRole('button', { name: 'Save model and upload 1 file' }))
+      expect(await screen.findByText('Model created with 1 file.')).toBeTruthy()
+      expect(FakeXhr.instances).toHaveLength(1)
+      expect(FakeXhr.instances[0].url).toContain('/models/m9/drafts/d9/files/')
+      expect(FakeXhr.instances[0].headers['x-meshary-path']).toBe('gear.stl')
+      expect(calls.find((call) => call.method === 'POST')!.body).toContain('importKey=')
+    } finally {
+      globalThis.XMLHttpRequest = realXhr
+    }
+  })
+
+  test('reports files that fail to upload but keeps the created model', async () => {
+    installFetch(...labels,
+      ['GET', /\/models$/, () => page([])],
+      ['POST', /\/models$/, () => json(model({ id: 'm9', draftId: 'd9' }), 201)])
+    const realXhr = globalThis.XMLHttpRequest
+    FakeXhr.instances = []
+    FakeXhr.outcome = (xhr) => xhr.finish(415, { detail: 'Unsupported file type.' })
+    globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest
+    try {
+      const user = userEvent.setup()
+      render(<ModelLibrary refreshSession={noRefresh} />)
+      await screen.findByText('Your library is empty.')
+      await user.click(screen.getByRole('button', { name: 'New model' }))
+      await user.type(screen.getByLabelText('Title'), 'Odd')
+      await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'a.svg'))
+      await user.click(screen.getByRole('button', { name: /Save model and upload/ }))
+      expect((await screen.findByRole('alert')).textContent).toContain('1 of 1 files did not upload')
+    } finally {
+      globalThis.XMLHttpRequest = realXhr
+    }
+  })
+
+  test('shows only the form while editing, without the list or its controls', async () => {
+    installFetch(...labels, ['GET', /\/models$/, () => page([model()])], ['GET', /\/models\/m1$/, () => model()])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await user.click(await screen.findByRole('button', { name: 'Edit Gear' }))
+    expect(await screen.findByRole('heading', { name: 'Edit model' })).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: 'Select Gear' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'History of Gear' })).toBeNull()
+    expect(screen.queryByRole('search')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Back to library' }))
+    expect(screen.getByRole('checkbox', { name: 'Select Gear' })).toBeTruthy()
+  })
+
+  test('lists collections in the sidebar slot, filters by one, and drops the collection select from the filters', async () => {
+    const calls = installFetch(
+      ['GET', /\/collections$/, () => [{ id: 'c1', name: 'Shelf', modelCount: 3 }, { id: 'c2', name: 'Robots', modelCount: 0 }]],
+      ['GET', /\/tags$/, () => []],
+      ['GET', /\/models$/, () => page([model()])])
+    const slot = document.createElement('div')
+    document.body.append(slot)
+    let shown = 0
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} collectionsSlot={slot} showLibrary={() => { shown++ }} />)
+    const nav = await within(slot).findByRole('navigation', { name: 'Collections' })
+    expect(within(nav).getByRole('button', { name: /All models/ }).getAttribute('aria-current')).toBe('true')
+    expect(screen.queryByLabelText('Collection')).toBeNull()
+    await user.click(await within(nav).findByRole('button', { name: /Shelf/ }))
+    await waitFor(() => expect(calls.filter((call) => call.path === '/api/v1/models').at(-1)!.query.get('collection')).toBe('c1'))
+    expect(within(nav).getByRole('button', { name: /Shelf/ }).getAttribute('aria-current')).toBe('true')
+    expect(shown).toBe(1)
+    await user.click(within(nav).getByRole('button', { name: /All models/ }))
+    await waitFor(() => expect(calls.filter((call) => call.path === '/api/v1/models').at(-1)!.query.get('collection')).toBeNull())
+    slot.remove()
+  })
+
+  test('fills the title from the first chosen file unless a title was typed', async () => {
+    installFetch(...labels, ['GET', /\/models$/, () => page([])])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByText('Your library is empty.')
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'planetary_gearbox-v2.stl'))
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Planetary gearbox v2')
+    await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'other.stl'))
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Planetary gearbox v2')
+
+    await user.click(screen.getByRole('button', { name: 'Back to library' }))
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    await user.type(screen.getByLabelText('Title'), 'Mine')
+    await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'ignored_name.stl'))
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Mine')
+  })
+
+  test('keeps chosen files even though the browser empties the file input right after the change', async () => {
+    installFetch(...labels, ['GET', /\/models$/, () => page([])])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByText('Your library is empty.')
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    const input = screen.getByLabelText('Choose files') as HTMLInputElement
+    const live = [new File(['x'], 'bracket.stl')] as unknown as FileList
+    Object.defineProperty(input, 'files', { value: live, configurable: true })
+    Object.defineProperty(input, 'value', { get: () => '', set: () => { (live as unknown as File[]).length = 0 }, configurable: true })
+    fireEvent.change(input)
+    expect(screen.getByRole('list', { name: 'Files to upload' }).textContent).toContain('bracket.stl')
+    expect(screen.getByRole('button', { name: 'Save model and upload 1 file' })).toBeTruthy()
   })
 })

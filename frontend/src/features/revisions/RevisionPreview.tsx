@@ -1,0 +1,95 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import { api, csrfHeader, requireSuccess } from '../../api/client'
+import type { DraftFile } from '../files/types'
+import { meshFormat, type MeshFormat } from '../viewer/meshPreview'
+import { PreviewBoundary } from '../viewer/PreviewBoundary'
+import type { RevisionSummary } from './RevisionHistory'
+
+const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
+
+type Target = { file: DraftFile; format: MeshFormat; url: string }
+
+/** Previews the first mesh file of a model's current published revision. */
+export function RevisionPreview({ modelId, title, close, refreshSession, thumbnailSaved }: {
+  modelId: string
+  title: string
+  close: () => void
+  refreshSession: () => Promise<void>
+  thumbnailSaved: (version: number) => void
+}) {
+  const [target, setTarget] = useState<Target | null>(null)
+  const [message, setMessage] = useState('Loading the current revision…')
+  const [failed, setFailed] = useState(false)
+  const [thumbnailBusy, setThumbnailBusy] = useState(false)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    async function find() {
+      try {
+        const base = `${api}/models/${modelId}/revisions`
+        const listed = await fetch(base, { signal: abort.signal })
+        if (listed.status === 401) return await refreshSession()
+        await requireSuccess(listed)
+        const current = (await listed.json() as RevisionSummary[]).find((revision) => revision.current)
+        if (!current) return setMessage('This model has no published revision to preview.')
+        const filesResponse = await fetch(`${base}/${current.id}/files`, { signal: abort.signal })
+        if (filesResponse.status === 401) return await refreshSession()
+        await requireSuccess(filesResponse)
+        const files = await filesResponse.json() as DraftFile[]
+        const file = files.find((entry) => meshFormat(entry.path))
+        const format = file && meshFormat(file.path)
+        if (!file || !format) return setMessage('The current revision has no file that can be previewed.')
+        setTarget({ file, format, url: `${base}/${current.id}/files/${file.id}` })
+      } catch (failure) {
+        if (!abort.signal.aborted) {
+          setFailed(true)
+          setMessage(failure instanceof Error ? failure.message : 'Could not load the preview.')
+        }
+      }
+    }
+    void find()
+    return () => abort.abort()
+  }, [modelId, refreshSession])
+
+  async function saveThumbnail(image: Blob) {
+    if (image.size > 1024 * 1024) {
+      setFailed(true)
+      return setMessage('The thumbnail exceeds the 1 MiB size limit.')
+    }
+    setThumbnailBusy(true)
+    try {
+      const headers = await csrfHeader()
+      const response = await fetch(`${api}/models/${modelId}/thumbnail`, {
+        method: 'PUT', headers: { ...headers, 'Content-Type': 'image/png' }, body: image,
+      })
+      if (response.status === 401) return await refreshSession()
+      await requireSuccess(response)
+      thumbnailSaved((await response.json() as { updatedAt: number }).updatedAt)
+    } catch (failure) {
+      setFailed(true)
+      setMessage(failure instanceof Error ? failure.message : 'Could not save the thumbnail.')
+    } finally {
+      setThumbnailBusy(false)
+    }
+  }
+
+  return (
+    <section aria-label={`Preview of ${title}`}>
+      <div className="panel-head">
+        <h4 className="file-path">{target ? target.file.path : 'Preview'}</h4>
+        <button type="button" className="close-button" aria-label="Close preview" title="Close preview" onClick={close}><X size={16} aria-hidden="true" />Close</button>
+      </div>
+      {!target && <p role={failed ? 'alert' : 'status'}>{message}</p>}
+      {target && failed && <p role="alert">{message}</p>}
+      {target && (
+        <PreviewBoundary key={target.file.id}>
+          <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
+            <MeshViewer url={target.url} sizeBytes={target.file.sizeBytes} format={target.format}
+              onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy} onExtracted={() => {}} />
+          </Suspense>
+        </PreviewBoundary>
+      )}
+    </section>
+  )
+}

@@ -18,16 +18,18 @@ describe('AccountSettings', () => {
     const calls = installFetch(['POST', /\/me\/password$/, () => empty()])
     const user = userEvent.setup()
     render(<AccountSettings user={{ id: 'u', username: 'member', role: 'USER' }} refreshSession={async () => { refreshed++ }} />)
-    expect(screen.getByText('Role: User')).toBeTruthy()
+    expect(screen.getByText('Role').nextElementSibling!.textContent).toBe('User')
     expect(screen.queryByRole('heading', { name: 'Manage accounts' })).toBeNull()
     await user.click(screen.getByText('Change password', { selector: 'summary' }))
     await user.type(screen.getByLabelText('Current password'), 'old-password-value')
     await user.type(screen.getByLabelText('New password'), 'new-password-value')
+    await user.type(screen.getByLabelText('Confirm new password'), 'new-password-value')
     await user.click(screen.getByRole('button', { name: 'Change password' }))
     expect((await screen.findByRole('status')).textContent).toBe('Password changed.')
     expect(refreshed).toBe(1)
     expect(calls.some((call) => call.path === '/api/v1/admin/accounts')).toBe(false)
     expect(calls.at(-1)!.body).toContain('currentPassword=old-password-value')
+    expect(calls.at(-1)!.body).not.toContain('confirm')
   })
 
   test('shows the server message when the password change is refused', async () => {
@@ -37,6 +39,7 @@ describe('AccountSettings', () => {
     await user.click(screen.getByText('Change password', { selector: 'summary' }))
     await user.type(screen.getByLabelText('Current password'), 'wrong-password-1')
     await user.type(screen.getByLabelText('New password'), 'new-password-value')
+    await user.type(screen.getByLabelText('Confirm new password'), 'new-password-value')
     await user.click(screen.getByRole('button', { name: 'Change password' }))
     expect((await screen.findByRole('alert')).textContent).toBe('The current password is incorrect.')
   })
@@ -48,7 +51,7 @@ describe('AccountSettings', () => {
     const mine = screen.getByRole('heading', { name: 'owner (you)' }).closest('article')!
     expect(within(mine).queryByRole('button', { name: /Disable|Enable|Reset/ })).toBeNull()
     const sleeper = screen.getByRole('heading', { name: 'sleeper' }).closest('article')!
-    expect(within(sleeper).getByText('User · Disabled')).toBeTruthy()
+    expect(within(sleeper).getByText('Disabled')).toBeTruthy()
     expect(within(sleeper).getByRole('button', { name: 'Enable account' })).toBeTruthy()
     expect(within(screen.getByRole('heading', { name: 'member' }).closest('article')!).getByRole('button', { name: 'Disable account' })).toBeTruthy()
   })
@@ -67,6 +70,7 @@ describe('AccountSettings', () => {
     await user.click(screen.getByText('Create account', { selector: 'summary' }))
     await user.type(screen.getAllByLabelText('Username')[0], 'newbie')
     await user.type(screen.getAllByLabelText('Password')[0], 'a-long-enough-password')
+    await user.type(screen.getByLabelText('Confirm password'), 'a-long-enough-password')
     await user.selectOptions(screen.getByLabelText('Role'), 'ADMIN')
     await user.click(screen.getAllByRole('button', { name: 'Create account' })[0])
     expect((await screen.findByRole('status')).textContent).toBe('Account created.')
@@ -82,6 +86,28 @@ describe('AccountSettings', () => {
     await user.click(within(member).getByRole('button', { name: 'Reset password' }))
     expect(await screen.findByText('Password reset.')).toBeTruthy()
     expect(calls.filter((call) => call.method === 'GET' && call.path.endsWith('/admin/accounts')).length).toBeGreaterThanOrEqual(4)
+  })
+
+  test('refuses to send a password change or a new account when the two passwords differ', async () => {
+    const calls = installFetch(['GET', /\/admin\/accounts$/, () => accounts])
+    const user = userEvent.setup()
+    render(<AccountSettings user={admin} refreshSession={noRefresh} />)
+    await screen.findByRole('heading', { name: 'member' })
+
+    await user.click(screen.getByText('Change password', { selector: 'summary' }))
+    await user.type(screen.getByLabelText('Current password'), 'old-password-value')
+    await user.type(screen.getAllByLabelText('New password')[0], 'new-password-value')
+    await user.type(screen.getByLabelText('Confirm new password'), 'different-password')
+    await user.click(screen.getByRole('button', { name: 'Change password' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('The two passwords do not match.')
+
+    await user.click(screen.getByText('Create account', { selector: 'summary' }))
+    await user.type(screen.getAllByLabelText('Username')[0], 'newbie')
+    await user.type(screen.getByLabelText('Password'), 'a-long-enough-password')
+    await user.type(screen.getByLabelText('Confirm password'), 'a-long-enough-passwore')
+    await user.click(screen.getAllByRole('button', { name: 'Create account' })[0])
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The two passwords do not match.'))
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
   test('reports a failed account list and retries', async () => {

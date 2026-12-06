@@ -1,4 +1,6 @@
+import { Toast } from '../../components/Toast'
 import { useEffect, useState, type FormEvent } from 'react'
+import { ChevronRight, KeyRound, UserPlus } from 'lucide-react'
 import { api, requireSuccess, write } from '../../api/client'
 import type { CurrentUser } from '../auth/types'
 
@@ -26,14 +28,21 @@ export function AccountSettings({ user, refreshSession }: Props) {
 
   useEffect(() => { if (admin) void loadAccounts() }, [admin])
 
-  function submit(path: string, success: string) {
+  function submit(path: string, success: string, passwordField: string) {
     return async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault()
       setBusy(true)
       setFeedback(null)
       const form = event.currentTarget
       try {
-        const response = await write('POST', path, new FormData(form))
+        const fields = new FormData(form)
+        const confirmation = fields.get('confirm')
+        fields.delete('confirm')
+        if (confirmation !== null && confirmation !== fields.get(passwordField)) {
+          setFeedback({ message: 'The two passwords do not match.', error: true })
+          return
+        }
+        const response = await write('POST', path, fields)
         if (response.status === 401 && path !== '/me/password') {
           await refreshSession()
           return
@@ -53,56 +62,77 @@ export function AccountSettings({ user, refreshSession }: Props) {
 
   return (
     <>
-      <section aria-labelledby="profile-title">
-        <h2 id="profile-title">Your account</h2>
-        <p>Role: {admin ? 'Administrator' : 'User'}</p>
-        <details>
-          <summary>Change password</summary>
-          <form onSubmit={submit('/me/password', 'Password changed.')}>
-            <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-            <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
-            <button disabled={busy}>Change password</button>
-          </form>
-        </details>
-      </section>
-      {admin && (
-        <section aria-labelledby="accounts-title">
-          <h2 id="accounts-title">Manage accounts</h2>
-          <details>
-            <summary>Create account</summary>
-            <form onSubmit={submit('/admin/accounts', 'Account created.')}>
-              <label>Username<input name="username" autoCapitalize="none" autoComplete="off" maxLength={32} required /></label>
-              <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
-              <label>Role<select name="role" defaultValue="USER"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label>
-              <button disabled={busy}>Create account</button>
+      <section aria-labelledby="profile-title" className="settings-section" id="settings-account">
+        <header className="settings-section-head">
+          <h2 id="profile-title">Your account</h2>
+          <p>Your role and sign-in password.</p>
+        </header>
+        <div className="settings-panel">
+          <p className="settings-row settings-role"><span>Role</span><strong>{admin ? 'Administrator' : 'User'}</strong></p>
+          <details className="settings-disclosure">
+            <summary><KeyRound size={16} aria-hidden="true" />Change password<ChevronRight size={16} aria-hidden="true" className="chevron" /></summary>
+            <form onSubmit={submit('/me/password', 'Password changed.', 'newPassword')}>
+              <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+              <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
+              <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
+              <p className="settings-hint">Use at least 12 characters. You stay signed in on this device.</p>
+              <button disabled={busy}>Change password</button>
             </form>
           </details>
+        </div>
+      </section>
+      {admin && (
+        <section aria-labelledby="accounts-title" className="settings-section" id="settings-users">
+          <header className="settings-section-head">
+            <h2 id="accounts-title">Manage accounts</h2>
+            <p>Everyone who can sign in to this Meshary. Each person sees only their own library.</p>
+          </header>
           {loadError && <p role="alert">{loadError} <button type="button" onClick={loadAccounts}>Retry</button></p>}
           {accounts === null && !loadError && <p role="status">Loading accounts…</p>}
-          {accounts?.map((account) => (
-            <article key={account.id} className="account">
-              <h3>{account.username}{account.id === user.id ? ' (you)' : ''}</h3>
-              <p>{account.role === 'ADMIN' ? 'Administrator' : 'User'} · {account.enabled ? 'Enabled' : 'Disabled'}</p>
-              {account.id !== user.id && (
-                <>
-                  <form onSubmit={submit(`/admin/accounts/${account.id}/enabled`, account.enabled ? 'Account disabled.' : 'Account enabled.')}>
-                    <input type="hidden" name="enabled" value={String(!account.enabled)} />
-                    <button disabled={busy}>{account.enabled ? 'Disable account' : 'Enable account'}</button>
-                  </form>
-                  <details>
-                    <summary>Reset password</summary>
-                    <form onSubmit={submit(`/admin/accounts/${account.id}/password`, 'Password reset.')}>
-                      <label>New password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
-                      <button disabled={busy}>Reset password</button>
+          <div className="settings-panel">
+            <details className="settings-disclosure">
+              <summary><UserPlus size={16} aria-hidden="true" />Create account<ChevronRight size={16} aria-hidden="true" className="chevron" /></summary>
+              <form onSubmit={submit('/admin/accounts', 'Account created.', 'password')}>
+                <label>Username<input name="username" autoCapitalize="none" autoComplete="off" maxLength={32} required /></label>
+                <div className="editor-row">
+                  <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
+                  <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
+                </div>
+                <label>Role<select name="role" defaultValue="USER"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label>
+                <button disabled={busy}>Create account</button>
+              </form>
+            </details>
+            {accounts?.map((account) => (
+              <article key={account.id} className="account">
+                <span className="avatar" aria-hidden="true">{account.username.charAt(0).toUpperCase()}</span>
+                <div className="account-head">
+                  <h3>{account.username}{account.id === user.id ? ' (you)' : ''}</h3>
+                  <p className="account-badges">
+                    <span className="badge">{account.role === 'ADMIN' ? 'Administrator' : 'User'}</span>
+                    <span className={account.enabled ? 'badge' : 'badge off'}>{account.enabled ? 'Enabled' : 'Disabled'}</span>
+                  </p>
+                </div>
+                {account.id !== user.id && (
+                  <div className="account-actions">
+                    <details>
+                      <summary>Reset password</summary>
+                      <form onSubmit={submit(`/admin/accounts/${account.id}/password`, 'Password reset.', 'password')}>
+                        <label>New password<input name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
+                        <button disabled={busy}>Reset password</button>
+                      </form>
+                    </details>
+                    <form onSubmit={submit(`/admin/accounts/${account.id}/enabled`, account.enabled ? 'Account disabled.' : 'Account enabled.', 'enabled')}>
+                      <input type="hidden" name="enabled" value={String(!account.enabled)} />
+                      <button disabled={busy} className={account.enabled ? 'danger-outline' : undefined}>{account.enabled ? 'Disable account' : 'Enable account'}</button>
                     </form>
-                  </details>
-                </>
-              )}
-            </article>
-          ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
         </section>
       )}
-      {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+      {feedback && <Toast tone={feedback.error ? 'error' : 'success'} onClose={() => setFeedback(null)}>{feedback.message}</Toast>}
     </>
   )
 }

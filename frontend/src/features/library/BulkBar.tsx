@@ -29,10 +29,10 @@ export function BulkBar({ selected, visible, busy, collections, tags, onSelectAl
   const options = needs === 'collections' ? collections : needs === 'tags' ? tags : []
 
   return (
-    <form aria-label="Bulk actions" onSubmit={(event) => { event.preventDefault(); onApply(action, label) }}>
-      <p role="status">{selected} of {visible} {visible === 1 ? 'model' : 'models'} selected</p>
-      <button type="button" disabled={busy || selected === visible} onClick={onSelectAll}>Select all on this page</button>
-      <button type="button" disabled={busy || selected === 0} onClick={onClear}>Clear selection</button>
+    <form aria-label="Bulk actions" className={selected > 0 ? 'bulk-bar active' : 'bulk-bar'} onSubmit={(event) => { event.preventDefault(); onApply(action, label) }}>
+      <p role="status" className="bulk-count">{selected} of {visible} {visible === 1 ? 'model' : 'models'} selected</p>
+      <button type="button" className="ghost" disabled={busy || selected === visible} onClick={onSelectAll}>Select all on this page</button>
+      <button type="button" className="ghost bulk-clear" disabled={busy || selected === 0} onClick={onClear}>Clear selection</button>
       {selected > 0 && <>
         <label>Action<select value={action} disabled={busy} onChange={(event) => { setAction(event.target.value as BulkAction); setLabel('') }}>
           {actions.map((entry) => <option key={entry.value} value={entry.value}>{entry.text}</option>)}

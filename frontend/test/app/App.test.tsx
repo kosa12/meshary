@@ -74,9 +74,10 @@ describe('AuthApp', () => {
   test('shows the administrator tools only to administrators', async () => {
     installFetch(['GET', /\/me$/, () => owner], ...libraryRoutes)
     render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Your library' })).toBeTruthy()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Storage overview' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Manage accounts' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Your library' })).toBeTruthy()
   })
 
   test('says Meshary is unavailable and recovers on retry', async () => {

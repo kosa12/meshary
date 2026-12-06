@@ -58,7 +58,7 @@ function ModelKind({ kind, modelId, selected, refreshSession, changed }: {
   }
 
   return (
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy} className="label-picker">
       <legend>{kindTitles[kind]}</legend>
       {error && <p role="alert">{error}</p>}
       {items === null && !error && <p role="status">Loading…</p>}
@@ -90,7 +90,7 @@ export function ModelLabels({ modelId, title, collections, tags, refreshSession,
     <section aria-label={`Organize ${title}`}>
       <ModelKind kind="collections" modelId={modelId} selected={collections} refreshSession={refreshSession} changed={changed} />
       <ModelKind kind="tags" modelId={modelId} selected={tags} refreshSession={refreshSession} changed={changed} />
-      <button type="button" onClick={close}>Done</button>
+      <div className="panel-foot"><button type="button" onClick={close}>Done</button></div>
     </section>
   )
 }

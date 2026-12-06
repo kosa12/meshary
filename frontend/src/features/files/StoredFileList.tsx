@@ -1,11 +1,15 @@
+import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { meshFormat, type MeshFormat } from '../viewer/meshPreview'
 import { extractionSummary } from './extractionSummary'
 import { fileKinds, type DraftFile } from './types'
 
-export function StoredFileList({ base, files, onPreview, onRemove, locked }: {
+export function StoredFileList({ base, files, previewId, onPreview, onClosePreview, onRemove, locked }: {
   base: string
   files: DraftFile[]
+  /** The file open in the viewer; its button turns into the way to close the preview. */
+  previewId?: string
   onPreview: (file: DraftFile & { format: MeshFormat }) => void
+  onClosePreview: () => void
   onRemove: (file: DraftFile) => void
   locked: boolean
 }) {
@@ -15,13 +19,20 @@ export function StoredFileList({ base, files, onPreview, onRemove, locked }: {
       {files.map((file) => {
         const format = meshFormat(file.path)
         return (
-          <li key={file.id}>
-            <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>{' '}
-            <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>{' '}
-            {format && <button type="button" aria-label={`Preview ${file.path}`}
-              onClick={() => onPreview({ ...file, format })}>Preview</button>}
-            <button type="button" disabled={locked} aria-label={`Remove ${file.path}`} onClick={() => onRemove(file)}>Remove</button>
-            <details>
+          <li key={file.id} className="file-row">
+            <div className="file-row-main">
+              <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>
+              <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>
+            </div>
+            <div className="file-row-actions">
+              {format && (previewId === file.id
+                ? <button type="button" className="previewing" aria-label="Close preview" aria-pressed="true"
+                    onClick={onClosePreview}><EyeOff size={14} aria-hidden="true" />Hide preview</button>
+                : <button type="button" aria-label={`Preview ${file.path}`}
+                    onClick={() => onPreview({ ...file, format })}><Eye size={14} aria-hidden="true" />Preview</button>)}
+              <button type="button" disabled={locked} aria-label={`Remove ${file.path}`} onClick={() => onRemove(file)}><Trash2 size={14} aria-hidden="true" />Remove</button>
+            </div>
+            <details className="file-row-details">
               <summary>File details</summary>
               <dl className="file-details">
                 <dt>Format</dt><dd>{file.format.toUpperCase()}</dd>
