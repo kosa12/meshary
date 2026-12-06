@@ -6,7 +6,7 @@
 A self-hosted library for your 3D-printable models. Keep every model, its files and its revisions in one place on your own
 machine, find them again, and preview them in the browser.
 
-> **Status: pre-release (0.0.1).**
+> **Status: pre-release (0.0.3).**
 
 ## What it does
 
