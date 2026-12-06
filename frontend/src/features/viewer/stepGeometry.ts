@@ -1,5 +1,5 @@
 import type { Occt } from 'occt-import-js'
-import { MAX_TRIANGLES } from './meshPreview'
+import { MAX_SOURCE_TRIANGLES, TRIANGLE_LIMIT_MESSAGE } from './meshPreview'
 
 // OpenCascade tessellates the B-rep in millimeters. Nothing in the file is fetched or executed.
 export function stepPositions(occt: Occt, data: ArrayBuffer) {
@@ -18,7 +18,7 @@ export function stepPositions(occt: Occt, data: ArrayBuffer) {
   let triangles = 0
   for (const mesh of result.meshes) {
     triangles += mesh.index.array.length / 3
-    if (triangles > MAX_TRIANGLES) throw new Error('This file exceeds the 250,000 triangle preview limit.')
+    if (triangles > MAX_SOURCE_TRIANGLES) throw new Error(TRIANGLE_LIMIT_MESSAGE)
   }
   if (triangles === 0) throw new Error('The STEP file contains no solid geometry to preview.')
   const positions = new Float32Array(triangles * 9)

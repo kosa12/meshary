@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { parseMesh } from '../../../src/features/viewer/meshGeometry'
-import { MAX_TRIANGLES } from '../../../src/features/viewer/meshPreview'
+import { MAX_SOURCE_TRIANGLES } from '../../../src/features/viewer/meshPreview'
 
 const text = (value: string) => new TextEncoder().encode(value)
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
@@ -110,9 +110,9 @@ describe('3MF previews', () => {
 
   test('bounds triangles after component expansion and archive entries', () => {
     const many = Array.from({ length: 20 }, () => '<component objectid="1"/>').join('')
-    const fat = `<mesh>${vertices([[0, 0, 0], [1, 0, 0], [0, 1, 0]])}<triangles>${'<triangle v1="0" v2="1" v3="2"/>'.repeat(MAX_TRIANGLES / 10)}</triangles></mesh>`
+    const fat = `<mesh>${vertices([[0, 0, 0], [1, 0, 0], [0, 1, 0]])}<triangles>${'<triangle v1="0" v2="1" v3="2"/>'.repeat(MAX_SOURCE_TRIANGLES / 10)}</triangles></mesh>`
     const body = `<resources><object id="1">${fat}</object><object id="2"><components>${many}</components></object></resources><build><item objectid="2"/></build>`
-    expect(() => parseMesh('3mf', simple(body))).toThrow('250,000')
+    expect(() => parseMesh('3mf', simple(body))).toThrow('2,000,000')
     const entries = Object.fromEntries(Array.from({ length: 2_001 }, (_, i) => [`extra/${i}.txt`, 'x']))
     expect(() => parseMesh('3mf', archive({ '_rels/.rels': rels(), '3D/3dmodel.model': model(''), ...entries }))).toThrow('too many entries')
   })

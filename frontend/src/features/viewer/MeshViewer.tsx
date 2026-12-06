@@ -6,6 +6,7 @@ import { Camera, Focus, Maximize, RotateCcw } from 'lucide-react'
 import { OrbitControls } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three'
 import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
+import { cacheMesh, cachedMesh } from './meshCache'
 
 type ViewRequest = { reset: boolean }
 type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean }
@@ -220,6 +221,13 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
 
   useEffect(() => {
     let worker: Worker
+    const key = `${format}:${sizeBytes}:${url}`
+    const cached = cachedMesh(key)
+    if (cached) {
+      setState({ mesh: cached, status: null, error: null })
+      extracted.current(extractionReport(cached))
+      return
+    }
     setState((current) => ({ mesh: current.mesh, status: 'Loading mesh…', error: null }))
     try {
       checkPreviewSize(sizeBytes)
@@ -234,6 +242,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
     function finish(result: { mesh: MeshData } | { error: string }) {
       clearTimeout(timer)
       worker.terminate()
+      if ('mesh' in result) cacheMesh(key, result.mesh)
       setState('mesh' in result ? { mesh: result.mesh, status: null, error: null } : { mesh: null, status: null, error: result.error })
       extracted.current(extractionReport('mesh' in result ? result.mesh : result))
     }
@@ -269,6 +278,10 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
         <dt>Triangles</dt><dd>{mesh.triangles.toLocaleString()}</dd>
         <dt>Triangle vertices</dt><dd>{(mesh.positions.length / 3).toLocaleString()}</dd>
       </dl>
+      {mesh.simplifiedTo !== undefined && (
+        <p role="note">This file has {mesh.triangles.toLocaleString()} triangles, so the preview is simplified to {mesh.simplifiedTo.toLocaleString()}.
+          It is not 100% accurate: fine details may be missing or blocky. The dimensions and the downloaded file are the original.</p>
+      )}
       {format === 'stl' && <p>STL does not encode a physical unit.</p>}
       {format === 'step' && <p>STEP previews are tessellated approximations of the original CAD surfaces. Assemblies, colors and product data are not shown.</p>}
       {mesh.threeMf && <ThreeMfDetails info={mesh.threeMf} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />}

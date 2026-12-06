@@ -1,5 +1,5 @@
 import { unzipSync } from 'three/addons/libs/fflate.module.js'
-import { MAX_TRIANGLES, type SlicerInfo, type ThreeMfInfo } from './meshPreview'
+import { MAX_SOURCE_TRIANGLES, TRIANGLE_LIMIT_MESSAGE, type SlicerInfo, type ThreeMfInfo } from './meshPreview'
 
 // A 3MF file is a ZIP archive of XML parts. Everything here stays inside the archive: no part is fetched
 // from a URL, no DOCTYPE or entity declaration is accepted, and archive names are never used as file paths.
@@ -288,7 +288,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     if (top && object.type !== 'model' && object.type !== 'solidmodel') return
     if (object.triangles.length > 0) {
       const count = object.triangles.length / 3
-      if (triangles + count > MAX_TRIANGLES) throw fail('This file exceeds the 250,000 triangle preview limit.')
+      if (triangles + count > MAX_SOURCE_TRIANGLES) throw fail(TRIANGLE_LIMIT_MESSAGE)
       if (output) {
         for (const vertex of object.triangles) {
           const x = object.vertices[vertex * 3]

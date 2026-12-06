@@ -9,7 +9,7 @@ public record FileMetadataReport(@Nullable String status, @Nullable Integer pars
                                  @Nullable String unit, @Nullable Integer triangles, @Nullable Integer objects,
                                  @Nullable String error) {
 
-    static final int MAX_TRIANGLES = 250_000;
+    static final int MAX_TRIANGLES = 2_000_000;
     private static final double MAX_DIMENSION = 1e9;
 
     /** The parser is derived from the stored filename, never from the request. */

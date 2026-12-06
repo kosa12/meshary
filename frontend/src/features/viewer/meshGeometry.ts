@@ -1,7 +1,8 @@
 import { Mesh } from 'three'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
-import { checkPreviewSize, MAX_TRIANGLES, type MeshData, type ParsedFormat, type ThreeMfInfo } from './meshPreview'
+import { checkPreviewSize, MAX_SOURCE_TRIANGLES, MAX_TRIANGLES, SIMPLIFIED_TRIANGLES, TRIANGLE_LIMIT_MESSAGE, type MeshData, type ParsedFormat, type ThreeMfInfo } from './meshPreview'
+import { simplifyMesh } from './simplifyMesh'
 import { parseThreeMf } from './threeMf'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -15,16 +16,19 @@ function decode(data: ArrayBuffer) {
 }
 
 function checkTriangleLimit(count: number) {
-  if (count > MAX_TRIANGLES) throw new Error('This file exceeds the 250,000 triangle preview limit.')
+  if (count > MAX_SOURCE_TRIANGLES) throw new Error(TRIANGLE_LIMIT_MESSAGE)
 }
 
 function stlPositions(data: ArrayBuffer) {
   const loader = new STLLoader()
   if (data.byteLength < 84) throw new Error('The STL file is incomplete.')
   const binaryFaces = new DataView(data).getUint32(80, true)
-  if (data.byteLength === 84 + 50 * binaryFaces) {
+  const binarySize = 84 + 50 * binaryFaces
+  // Some exporters pad a binary STL; extra bytes are fine unless the file clearly is ASCII ("solid" followed by a facet).
+  const looksAscii = /^\s*solid[\s\S]*\bfacet\b/.test(new TextDecoder('latin1').decode(new Uint8Array(data, 0, Math.min(data.byteLength, 1024))))
+  if (data.byteLength === binarySize || (data.byteLength > binarySize && !looksAscii)) {
     checkTriangleLimit(binaryFaces)
-    return loader.parse(data).getAttribute('position').array
+    return loader.parse(data.byteLength === binarySize ? data : data.slice(0, binarySize)).getAttribute('position').array
   }
 
   const text = decode(data).trimStart()
@@ -84,7 +88,7 @@ function objPositions(data: ArrayBuffer) {
       if (coordinates.length !== 3 || coordinates.some((value) => !Number.isFinite(value))) {
         throw new Error('The OBJ has an invalid vertex.')
       }
-      if (++vertices > MAX_TRIANGLES * 3) throw new Error('The OBJ has too many vertices to preview.')
+      if (++vertices > MAX_SOURCE_TRIANGLES * 3) throw new Error('The OBJ has too many vertices to preview.')
       geometry.push(`v ${coordinates.join(' ')}`)
     } else {
       if (values.length < 3) throw new Error('Each OBJ face needs at least three vertices.')
@@ -151,8 +155,10 @@ export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'
     positions[i] = (2 * (original[i] - min[axis]) - dimensions[axis]) / scale
   }
   if (!hasSurface(positions)) throw new Error('The mesh contains no triangles with a surface.')
+  const shown = triangles > MAX_TRIANGLES ? simplifyMesh(positions, SIMPLIFIED_TRIANGLES) : positions
+  if (shown.length === 0) throw new Error('The mesh is too fine to simplify for a preview.')
   return {
-    positions, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
-    unit, threeMf,
+    positions: shown, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
+    simplifiedTo: shown === positions ? undefined : shown.length / 9, unit, threeMf,
   }
 }

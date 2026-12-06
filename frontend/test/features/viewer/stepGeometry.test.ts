@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import occtimportjs from 'occt-import-js'
 import { normalizeMesh } from '../../../src/features/viewer/meshGeometry'
-import { MAX_TRIANGLES, meshFormat } from '../../../src/features/viewer/meshPreview'
+import { MAX_SOURCE_TRIANGLES, meshFormat } from '../../../src/features/viewer/meshPreview'
 import { stepPositions } from '../../../src/features/viewer/stepGeometry'
 
 // Reads a sample from the pinned dependency instead of vendoring third-party CAD files.
@@ -30,9 +30,9 @@ describe('STEP previews', () => {
   test('bounds triangle counts from the tessellator', () => {
     const fake = { ReadStepFile: () => ({
       success: true,
-      meshes: [{ attributes: { position: { array: [0, 0, 0] } }, index: { array: new Array((MAX_TRIANGLES + 1) * 3).fill(0) } }],
+      meshes: [{ attributes: { position: { array: [0, 0, 0] } }, index: { array: new Array((MAX_SOURCE_TRIANGLES + 1) * 3).fill(0) } }],
     }) }
-    expect(() => stepPositions(fake, text('ISO-10303-21;'))).toThrow('250,000')
+    expect(() => stepPositions(fake, text('ISO-10303-21;'))).toThrow('2,000,000')
     const outOfRange = { ReadStepFile: () => ({
       success: true, meshes: [{ attributes: { position: { array: [0, 0, 0] } }, index: { array: [0, 1, 2] } }],
     }) }

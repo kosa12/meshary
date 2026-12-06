@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { parseMesh } from '../../../src/features/viewer/meshGeometry'
+import { normalizeMesh, parseMesh } from '../../../src/features/viewer/meshGeometry'
 import {
-  checkPreviewSize, extractionReport, MAX_PREVIEW_BYTES, MAX_TRIANGLES, meshFormat, PARSER_VERSION,
+  checkPreviewSize, extractionReport, MAX_PREVIEW_BYTES, MAX_SOURCE_TRIANGLES, SIMPLIFIED_TRIANGLES, meshFormat, PARSER_VERSION,
 } from '../../../src/features/viewer/meshPreview'
 
 const encode = (text: string) => new TextEncoder().encode(text).buffer
@@ -51,6 +51,14 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(mesh.positions.length).toBe(18)
   })
 
+  test('accepts a binary STL with padding after the last face, but not an ASCII one with a wrong count', () => {
+    const padded = new Uint8Array(binaryStl().byteLength + 17)
+    padded.set(new Uint8Array(binaryStl()))
+    expect(parseMesh('stl', padded.buffer).triangles).toBe(1)
+    const ascii = new Uint8Array(encode(stl))
+    expect(parseMesh('stl', ascii.buffer).triangles).toBe(1)
+  })
+
   test('rejects invalid facet structure and suspicious binary counts', () => {
     expect(() => parseMesh('stl', encode(stl.replace('vertex 10 22 30', '')))).toThrow('three vertices')
     const truncated = binaryStl()
@@ -68,9 +76,33 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
 
   test('bounds file bytes, face complexity and binary allocations', () => {
     expect(() => checkPreviewSize(0)).toThrow('empty')
-    expect(() => checkPreviewSize(MAX_PREVIEW_BYTES + 1)).toThrow('16 MiB')
-    expect(() => parseMesh('stl', binaryStl(MAX_TRIANGLES + 1))).toThrow('250,000')
-    expect(() => parseMesh('obj', encode(quad + 'f 1 2 3 4\n'.repeat(MAX_TRIANGLES / 2 + 1)))).toThrow('250,000')
+    expect(() => checkPreviewSize(MAX_PREVIEW_BYTES + 1)).toThrow('64 MiB')
+    // A binary STL with more faces than the limit is larger than the byte limit, so the count in its header is what counts.
+    const lying = binaryStl()
+    new DataView(lying).setUint32(80, MAX_SOURCE_TRIANGLES + 1, true)
+    expect(() => parseMesh('stl', lying)).toThrow('invalid mesh data')
+    expect(() => parseMesh('obj', encode(quad + 'f 1 2 3 4\n'.repeat(MAX_SOURCE_TRIANGLES / 2 + 1)))).toThrow('2,000,000')
+  })
+
+  test('simplifies meshes above the preview limit by vertex clustering and says what the file really has', () => {
+    const side = 740
+    const grid = new Float32Array(side * side * 18)
+    let at = 0
+    const point = (x: number, y: number) => { grid[at++] = x; grid[at++] = y; grid[at++] = Math.sin(x / 40) }
+    for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) {
+      point(x, y); point(x + 1, y); point(x, y + 1)
+      point(x + 1, y); point(x + 1, y + 1); point(x, y + 1)
+    }
+    const mesh = normalizeMesh(grid, 'mm')
+    expect(mesh.triangles).toBe(side * side * 2)
+    expect(mesh.simplifiedTo).toBe(mesh.positions.length / 9)
+    expect(mesh.simplifiedTo!).toBeLessThanOrEqual(SIMPLIFIED_TRIANGLES)
+    expect(mesh.simplifiedTo!).toBeGreaterThan(1000)
+    expect(mesh.dimensions[0]).toBe(side)
+    expect(mesh.positions.every((value) => Math.abs(value) <= 1)).toBe(true)
+    const small = normalizeMesh(grid.subarray(0, 9 * 1000), 'mm')
+    expect(small.simplifiedTo).toBeUndefined()
+    expect(small.triangles).toBe(1000)
   })
 
   test('offers previews only for supported mesh and CAD extensions', () => {

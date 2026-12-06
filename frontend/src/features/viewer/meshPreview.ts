@@ -1,5 +1,9 @@
-export const MAX_PREVIEW_BYTES = 16 * 1024 * 1024
-export const MAX_TRIANGLES = 250_000
+export const MAX_PREVIEW_BYTES = 64 * 1024 * 1024
+// Meshes above MAX_TRIANGLES are shown simplified, down to SIMPLIFIED_TRIANGLES; above MAX_SOURCE_TRIANGLES they are refused.
+export const MAX_TRIANGLES = 1_000_000
+export const SIMPLIFIED_TRIANGLES = 500_000
+export const MAX_SOURCE_TRIANGLES = 2_000_000
+export const TRIANGLE_LIMIT_MESSAGE = `This file exceeds the ${MAX_SOURCE_TRIANGLES.toLocaleString('en-US')} triangle preview limit.`
 
 export type MeshFormat = 'stl' | 'obj' | '3mf' | 'step'
 export type ParsedFormat = Exclude<MeshFormat, 'step'>
@@ -26,7 +30,10 @@ export type MeshData = {
   positions: Float32Array<ArrayBuffer>
   dimensions: [number, number, number]
   radius: number
+  /** The triangles in the file. */
   triangles: number
+  /** Set when the preview was simplified: the triangles actually drawn. */
+  simplifiedTo?: number
   unit: 'mm' | null
   threeMf?: ThreeMfInfo
 }
@@ -45,7 +52,7 @@ export function meshFormat(name: string): MeshFormat | undefined {
 
 export function checkPreviewSize(sizeBytes: number) {
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1) throw new Error('This file is empty or has an invalid size.')
-  if (sizeBytes > MAX_PREVIEW_BYTES) throw new Error('This file exceeds the 16 MiB preview limit.')
+  if (sizeBytes > MAX_PREVIEW_BYTES) throw new Error(`This file exceeds the ${MAX_PREVIEW_BYTES / 1024 / 1024} MiB preview limit.`)
 }
 
 export const PARSER_VERSION = 1

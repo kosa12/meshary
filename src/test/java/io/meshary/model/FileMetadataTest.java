@@ -84,7 +84,7 @@ class FileMetadataTest extends HttpIntegrationTest {
                     """
                     {"status":"SUCCEEDED","parserVersion":1,"dimensions":[1,1,1],"triangles":0}""",
                     """
-                    {"status":"SUCCEEDED","parserVersion":1,"dimensions":[1,1,1],"triangles":250001}""",
+                    {"status":"SUCCEEDED","parserVersion":1,"dimensions":[1,1,1],"triangles":2000001}""",
                     """
                     {"status":"SUCCEEDED","parserVersion":1,"dimensions":[1,1,1],"triangles":2,"unit":"mm"}""",
                     """
