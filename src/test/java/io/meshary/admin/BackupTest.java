@@ -57,6 +57,17 @@ class BackupTest extends HttpIntegrationTest {
             assertThat(dataDir.resolve("meshary")).doesNotExist();
 
             // A folder that does not exist is created, and backups always go in a folder called meshary inside it.
+            // A folder Meshary may not write in says so, with what to do about it.
+            var locked = Files.createDirectory(folder.resolve("locked"));
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+            if (!Files.isWritable(locked)) {
+                var refused = send(admin, put(BACKUPS + "/directory", csrf(admin),
+                        "directory=" + java.net.URLEncoder.encode(locked.resolve("inside").toString(), UTF_8)));
+                assertProblem(refused, 400, "invalid_backup_directory");
+                assertThat(refused.body()).contains("not allowed to create that folder").contains("user 10001");
+            }
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+
             var nested = folder.resolve("new").resolve("deeper");
             var created = read(send(admin, put(BACKUPS + "/directory", csrf(admin),
                     "directory=" + java.net.URLEncoder.encode(nested.toString(), UTF_8))), 200);

@@ -18,13 +18,13 @@ class DataDirectoryLockTest {
     void createsTheDirectoryAndRefusesASecondOwnerUntilTheFirstCloses() throws Exception {
         var data = root.resolve("nested").resolve("data");
         var configuration = new DatabaseConfiguration();
-        try (var first = configuration.databaseDirectory(data.toString())) {
+        try (var first = configuration.databaseDirectory(data.toString(), "")) {
             assertThat(first.path()).isEqualTo(data.toAbsolutePath().normalize());
             assertThat(Files.exists(data.resolve(".meshary.lock"))).isTrue();
-            assertThatThrownBy(() -> configuration.databaseDirectory(data.toString()))
+            assertThatThrownBy(() -> configuration.databaseDirectory(data.toString(), ""))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("already in use");
         }
-        try (var again = configuration.databaseDirectory(data.toString())) {
+        try (var again = configuration.databaseDirectory(data.toString(), "")) {
             assertThat(again.path()).isEqualTo(data.toAbsolutePath().normalize());
         }
     }
@@ -32,7 +32,7 @@ class DataDirectoryLockTest {
     @Test
     void failsClearlyWhenTheDataPathIsAFile() throws Exception {
         var file = Files.writeString(root.resolve("file"), "x");
-        assertThatThrownBy(() -> new DatabaseConfiguration().databaseDirectory(file.toString()))
+        assertThatThrownBy(() -> new DatabaseConfiguration().databaseDirectory(file.toString(), ""))
                 .isInstanceOf(java.io.IOException.class);
     }
 }

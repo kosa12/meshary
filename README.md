@@ -99,10 +99,17 @@ one (leave it empty to keep everything); a backup that had to leave files out ne
 A backup on the same disk as your data does not protect you from that disk failing. Replace the `meshary-backups` volume with a folder
 on another disk, for example `/mnt/backup-disk/meshary:/backups`, which must exist and be writable by user id **10001**.
 
-Restoring is manual for now. Stop Meshary, then into an empty data volume copy the backup's `database/` and `thumbnails/` folders, and
-into an empty files volume copy the contents of the backup's `files/` folder. Make sure the copies belong to user id **10001**, then start
-Meshary. Always restore into empty volumes, never over a library in use.
-Built-in scheduled backups and a guided restore are on the roadmap.
+To restore, open **Settings → Backups**, click **Restore…** next to a backup and type `RESTORE`. Meshary first checks the whole backup:
+its manifest, the database's integrity, that it is not from a newer Meshary, and the size and SHA-256 of every stored file. If anything
+is wrong it says so and changes nothing. If the backup is sound, Meshary **stops itself**, and the restore is applied when it starts again
+(Docker's `restart: unless-stopped` does that by itself; otherwise start it yourself). Everything added since the backup disappears from the
+library and everyone is signed out. Nothing is deleted: the database and thumbnails that were replaced are moved to
+`restore-previous/<date>-<time>/` inside the data volume, and stored files are only ever added. Delete `restore-previous` by hand when you are
+happy. After the restart, Settings → Backups says how the restore ended.
+
+Restoring needs the backup to be in the folder that is currently set. To restore onto a new machine, set up Meshary there, put your
+backup folders inside a `meshary` folder on that machine, choose its parent in Settings → Backups, and restore. Before the first restore on a brand-new install, create the
+administrator account so you can sign in; it is replaced by the accounts in the backup.
 
 ### Behind a proxy, a tunnel or Tailscale
 
@@ -156,7 +163,6 @@ hour ago.
 
 Planned, in no fixed order:
 
-- **Guided restore:** restoring a backup from the app with a check that it is complete, instead of copying folders by hand.
 - **ARM64 image:** a build for Raspberry Pi and Apple-silicon machines, next to the AMD64 one.
 - **Resource measurements:** memory use under heavy uploads and previews, to confirm the 512 MiB budget.
 - **Your devices:** a list of the places you are signed in, with the option to sign one out.

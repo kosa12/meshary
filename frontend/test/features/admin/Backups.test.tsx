@@ -99,4 +99,51 @@ describe('Backups', () => {
     await user.click(dialog.getByRole('button', { name: 'Save schedule' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Backups must be at least 15 minutes apart.')
   })
+
+  test('asks for the word RESTORE, shows the progress and reloads once Meshary is back', async () => {
+    let calls = 0
+    const phases = [
+      configured,
+      { ...configured, restore: { phase: 'VERIFYING', backup: configured.backups[0].name, message: 'Checking the files…', done: 2, total: 3 } },
+      { ...configured, restore: { phase: 'RESTARTING', backup: configured.backups[0].name, message: 'The backup is sound. Meshary is restarting to restore it…', done: 0, total: 0 } },
+      { ...configured, lastRestore: { backup: configured.backups[0].name, at: '2026-12-06T11:00:00Z', succeeded: true, message: 'The library was restored.' } },
+    ]
+    const recorded = installFetch(
+      ['GET', /\/admin\/backups$/, () => phases[Math.min(calls++, phases.length - 1)]],
+      ['POST', /\/restore$/, () => json({}, 202)])
+    let reloaded = 0
+    const user = userEvent.setup()
+    render(<Backups refreshSession={noRefresh} reload={() => { reloaded++ }} />)
+    await user.click(await screen.findByRole('button', { name: /Restore…/ }))
+    const dialog = within(document.querySelector('dialog')!)
+    expect(dialog.getByText(/Meshary checks every file/)).toBeTruthy()
+    await user.type(dialog.getByLabelText('Type RESTORE to confirm'), 'RESTORE')
+    await user.click(dialog.getByRole('button', { name: 'Restore and restart' }))
+    const post = recorded.find((call) => call.method === 'POST')!
+    expect(post.path).toBe(`/api/v1/admin/backups/${configured.backups[0].name}/restore`)
+    expect(post.body).toBe('confirm=RESTORE')
+    expect(await screen.findByText(/Checking the files… 2 of 3 files/)).toBeTruthy()
+    expect(await screen.findByText(/Meshary is restarting to restore it/, {}, { timeout: 4000 })).toBeTruthy()
+    expect((screen.getByRole('button', { name: /Restore…/ }) as HTMLButtonElement).disabled).toBe(true)
+    await waitFor(() => expect(reloaded).toBe(1), { timeout: 4000 })
+  })
+
+  test('shows why a restore was refused and how the last one ended', async () => {
+    installFetch(['GET', /\/admin\/backups$/, () => ({
+      ...configured,
+      restore: { phase: 'FAILED', backup: configured.backups[0].name, message: '1 files in this backup are missing or damaged. Nothing was changed.', done: 0, total: 0 },
+      lastRestore: { backup: configured.backups[0].name, at: '2026-12-06T11:00:00Z', succeeded: true, message: 'The library was restored.' },
+    })])
+    render(<Backups refreshSession={noRefresh} />)
+    expect((await screen.findByRole('alert')).textContent).toContain('missing or damaged. Nothing was changed.')
+    expect(screen.queryByText(/Last restore/)).toBeNull()
+  })
+
+  test('says how the last restore ended', async () => {
+    installFetch(['GET', /\/admin\/backups$/, () => ({
+      ...configured, lastRestore: { backup: configured.backups[0].name, at: '2026-12-06T11:00:00Z', succeeded: true, message: 'The library was restored.' },
+    })])
+    render(<Backups refreshSession={noRefresh} />)
+    expect(await screen.findByText(/Last restore \(.*\): The library was restored\./)).toBeTruthy()
+  })
 })

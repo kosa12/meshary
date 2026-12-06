@@ -1,5 +1,6 @@
 package io.meshary.config;
 
+import io.meshary.service.PendingRestore;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
@@ -18,12 +19,15 @@ import org.sqlite.SQLiteDataSource;
 class DatabaseConfiguration {
 
     @Bean
-    DatabaseDirectory databaseDirectory(@Value("${meshary.data-dir}") String root) throws IOException {
+    DatabaseDirectory databaseDirectory(@Value("${meshary.data-dir}") String root,
+            @Value("${meshary.files-dir:}") String filesDirectory) throws IOException {
         var directory = Files.createDirectories(Path.of(root).toAbsolutePath().normalize());
         var channel = FileChannel.open(directory.resolve(".meshary.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         try {
             if (channel.tryLock() != null) {
+                // Under the lock and before the database is opened, so a restore the administrator asked for can swap it.
+                PendingRestore.apply(directory, filesDirectory.trim());
                 return new DatabaseDirectory(directory, channel);
             }
         } catch (OverlappingFileLockException ignored) {

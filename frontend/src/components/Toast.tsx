@@ -8,6 +8,8 @@ function region() {
     element = document.createElement('div')
     element.id = 'toasts'
     element.className = 'toast-region'
+    // A popover lives in the browser's top layer, so a toast is never hidden behind an open dialog or drawer.
+    element.setAttribute('popover', 'manual')
     document.body.append(element)
   }
   return element
@@ -26,6 +28,17 @@ export function Toast({ tone = 'success', onClose, children }: { tone?: 'success
     const timer = setTimeout(() => close.current(), 5000)
     return () => clearTimeout(timer)
   }, [tone, children])
+
+  // Show (again) on every message: the top layer stacks in the order things were opened, and a dialog may have opened since.
+  useEffect(() => {
+    const element = region()
+    try {
+      if (element.matches(':popover-open')) element.hidePopover()
+      element.showPopover?.()
+    } catch {
+      // No popover support: the fixed position and z-index still apply.
+    }
+  }, [children])
 
   const Icon = tone === 'error' ? CircleAlert : CircleCheck
   return createPortal(

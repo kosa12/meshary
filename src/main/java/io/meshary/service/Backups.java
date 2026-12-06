@@ -54,6 +54,8 @@ public class Backups {
 
     static final String SETTING = "backup.directory";
     static final String FOLDER = "meshary";
+    private static final String PERMISSION_HINT = "Meshary runs as user 10001, so the folder must be writable by that user; "
+            + "in Docker, mount a volume or folder there (for example meshary-backups:/backups) instead of using a path inside the image.";
     static final String PREFIX = "meshary-backup-";
     static final String KEEP = "backup.keep";
     private static final String PARTIAL = ".partial";
@@ -90,12 +92,12 @@ public class Backups {
     public BackupStatus status() {
         var chosen = settings.find(SETTING).orElse(null);
         if (chosen == null) {
-            return new BackupStatus(null, null, running.get(), last, List.of(), null);
+            return new BackupStatus(null, null, running.get(), last, List.of(), null, null, null);
         }
         try {
-            return new BackupStatus(chosen, null, running.get(), last, list(validate(chosen, false)), null);
+            return new BackupStatus(chosen, null, running.get(), last, list(validate(chosen, false)), null, null, null);
         } catch (InvalidBackupDirectoryException problem) {
-            return new BackupStatus(chosen, problem.getMessage(), running.get(), last, List.of(), null);
+            return new BackupStatus(chosen, problem.getMessage(), running.get(), last, List.of(), null, null, null);
         }
     }
 
@@ -190,6 +192,8 @@ public class Backups {
                 Files.createDirectories(path);
             }
             real = path.toRealPath();
+        } catch (java.nio.file.AccessDeniedException denied) {
+            throw new InvalidBackupDirectoryException("Meshary is not allowed to create that folder. " + PERMISSION_HINT);
         } catch (IOException | RuntimeException failure) {
             throw new InvalidBackupDirectoryException(create ? "Meshary could not create that folder."
                     : "That folder does not exist.");
@@ -201,7 +205,7 @@ public class Backups {
         try {
             Files.delete(Files.createTempFile(real, ".meshary-write-test", ""));
         } catch (IOException | RuntimeException unwritable) {
-            throw new InvalidBackupDirectoryException("Meshary cannot write to that folder.");
+            throw new InvalidBackupDirectoryException("Meshary cannot write to that folder. " + PERMISSION_HINT);
         }
         return real;
     }
@@ -217,7 +221,12 @@ public class Backups {
 
     private BackupInfo create(Path root) throws IOException {
         removeStale(root);
-        var stamp = STAMP.format(Instant.now());
+        // Names have a one-second resolution; a backup that starts in the same second as the last one takes the next free second.
+        var moment = Instant.now();
+        while (Files.exists(root.resolve(PREFIX + STAMP.format(moment)))) {
+            moment = moment.plusSeconds(1);
+        }
+        var stamp = STAMP.format(moment);
         var partial = root.resolve(PREFIX + stamp + PARTIAL);
         var target = root.resolve(PREFIX + stamp);
         var previous = list(root).stream().findFirst().map(info -> root.resolve(info.name())).orElse(null);
@@ -244,28 +253,16 @@ public class Backups {
 
     /** Copies the stored files the snapshot refers to; a file already in the previous backup is linked, not copied again. */
     private Copied copyFiles(Path snapshot, Path destination, @Nullable Path earlier) throws IOException {
-        var source = new SQLiteDataSource();
-        source.setUrl("jdbc:sqlite:" + snapshot.toUri().toASCIIString());
-        source.setReadOnly(true);
         var files = 0;
         var bytes = 0L;
         var problems = 0;
-        try (var connection = source.getConnection(); var statement = connection.createStatement();
-                var rows = statement.executeQuery("SELECT DISTINCT b.owner_id, b.sha256, b.size_bytes, b.state FROM blobs b "
-                        + "WHERE b.id IN (SELECT blob_id FROM revision_files)")) {
-            while (rows.next()) {
-                var owner = rows.getString(1);
-                var hash = rows.getString(2);
-                var size = rows.getLong(3);
-                if (!"READY".equals(rows.getString(4)) || !copyOne(owner, hash, size, destination, earlier)) {
-                    problems++;
-                    continue;
-                }
-                files++;
-                bytes += size;
+        for (var blob : referenced(snapshot)) {
+            if (!"READY".equals(blob.state()) || !copyOne(blob.owner(), blob.hash(), blob.size(), destination, earlier)) {
+                problems++;
+                continue;
             }
-        } catch (java.sql.SQLException failure) {
-            throw new IOException("The backup snapshot could not be read", failure);
+            files++;
+            bytes += blob.size();
         }
         return new Copied(files, bytes, problems);
     }
@@ -322,6 +319,40 @@ public class Backups {
         });
     }
 
+    /** The validated backup folder; throws when none is set or it is unusable. */
+    Path root() {
+        return validate(settings.find(SETTING).orElseThrow(BackupNotConfiguredException::new), false);
+    }
+
+    /** Backups and restores never overlap; true when the caller now holds the right to run one. */
+    boolean acquire() {
+        return running.compareAndSet(false, true);
+    }
+
+    void release() {
+        running.set(false);
+    }
+
+    record Referenced(String owner, String hash, long size, String state) {}
+
+    /** The stored files a snapshot refers to. */
+    static List<Referenced> referenced(Path snapshot) throws IOException {
+        var source = new SQLiteDataSource();
+        source.setUrl("jdbc:sqlite:" + snapshot.toUri().toASCIIString());
+        source.setReadOnly(true);
+        var found = new ArrayList<Referenced>();
+        try (var connection = source.getConnection(); var statement = connection.createStatement();
+                var rows = statement.executeQuery("SELECT DISTINCT b.owner_id, b.sha256, b.size_bytes, b.state FROM blobs b "
+                        + "WHERE b.id IN (SELECT blob_id FROM revision_files)")) {
+            while (rows.next()) {
+                found.add(new Referenced(rows.getString(1), rows.getString(2), rows.getLong(3), rows.getString(4)));
+            }
+        } catch (java.sql.SQLException failure) {
+            throw new IOException("The backup snapshot could not be read", failure);
+        }
+        return found;
+    }
+
     /** The number of newest backups to keep, or null to keep them all. */
     public @Nullable Integer keep() {
         return settings.find(KEEP).map(Integer::valueOf).orElse(null);
@@ -343,7 +374,7 @@ public class Backups {
     }
 
     /** Complete backups, newest first. */
-    private List<BackupInfo> list(Path root) {
+    List<BackupInfo> list(Path root) {
         var found = new ArrayList<BackupInfo>();
         try (var children = Files.newDirectoryStream(root, PREFIX + "*")) {
             for (var child : children) {
@@ -399,7 +430,7 @@ public class Backups {
         return properties == null || properties.getVersion() == null ? "development" : properties.getVersion();
     }
 
-    private String schemaVersion() {
+    String schemaVersion() {
         var version = database.fetchOptional("SELECT version FROM flyway_schema_history WHERE success = 1 "
                 + "ORDER BY installed_rank DESC LIMIT 1");
         return version.map(row -> String.valueOf(row.get(0))).orElse("unknown");
