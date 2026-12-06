@@ -3,10 +3,11 @@ package io.printory.repository;
 import io.printory.exception.ModelNotFoundException;
 import io.printory.model.Ids;
 import io.printory.model.LibraryModel;
+import io.printory.model.ModelFilter;
 import io.printory.model.ModelMetadata;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+
+import java.util.*;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
@@ -16,6 +17,7 @@ import org.jooq.SelectConditionStep;
 import org.springframework.stereotype.Repository;
 
 import static io.printory.database.generated.Tables.MODELS;
+import static io.printory.database.generated.Tables.MODEL_FAVORITES;
 import static io.printory.database.generated.Tables.REVISIONS;
 import static org.jooq.impl.DSL.greatest;
 import static org.jooq.impl.DSL.selectOne;
@@ -28,21 +30,79 @@ public class ModelRepository {
     static final String DRAFT = "DRAFT";
     private final DSLContext database;
 
-    public List<LibraryModel> list(UUID owner, long offset, int limit) {
-        return byOwner(database, owner).orderBy(MODELS.UPDATED_AT.desc(), MODELS.ID)
-                .limit(limit).offset(offset).fetch(Records.mapping(ModelRepository::view));
+    /** Ids of the owner's models that pass the filter, in the requested order. */
+    public List<UUID> ids(UUID owner, ModelFilter filter, long offset, int limit) {
+        var sql = new StringBuilder("SELECT m.id FROM models m");
+        var args = new ArrayList<Object>();
+        if (filter.match() != null) {
+            sql.append(" JOIN model_search_docs d ON d.model_id = m.id JOIN model_search ON model_search.rowid = d.doc_id");
+        }
+        sql.append(" WHERE m.owner_id = ?");
+        args.add(owner.toString());
+        if (filter.match() != null) {
+            sql.append(" AND model_search MATCH ?");
+            args.add(filter.match());
+        }
+        var labels = new java.util.LinkedHashMap<UUID, String>();
+        if (filter.collection() != null) {
+            labels.put(filter.collection(), "COLLECTION");
+        }
+        if (filter.tag() != null) {
+            labels.put(filter.tag(), "TAG");
+        }
+        labels.forEach((label, kind) -> {
+            sql.append(" AND EXISTS (SELECT 1 FROM model_labels ml JOIN labels l ON l.id = ml.label_id AND l.owner_id = ml.owner_id"
+                    + " WHERE ml.model_id = m.id AND ml.owner_id = m.owner_id AND ml.label_id = ? AND l.kind = ?)");
+            args.add(label.toString());
+            args.add(kind);
+        });
+        if (filter.favorite()) {
+            sql.append(" AND EXISTS (SELECT 1 FROM model_favorites f WHERE f.model_id = m.id)");
+        }
+        if (filter.extensions() != null) {
+            sql.append(" AND EXISTS (SELECT 1 FROM revision_files rf JOIN revisions r ON r.id = rf.revision_id"
+                    + " WHERE rf.model_id = m.id AND r.state <> 'DISCARDED' AND (");
+            for (int index = 0; index < filter.extensions().size(); index++) {
+                sql.append(index == 0 ? "" : " OR ").append("lower(rf.relative_path) LIKE ?");
+                args.add("%." + filter.extensions().get(index));
+            }
+            sql.append("))");
+        }
+        sql.append(switch (filter.sort()) {
+            case UPDATED -> " ORDER BY m.updated_at DESC, m.id";
+            case CREATED -> " ORDER BY m.created_at DESC, m.id";
+            case TITLE -> " ORDER BY m.title COLLATE NOCASE, m.id";
+            case RELEVANCE -> " ORDER BY bm25(model_search, 10.0, 2.0, 5.0, 1.0), m.updated_at DESC, m.id";
+        }).append(" LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        return database.resultQuery(sql.toString(), args.toArray())
+                .fetch(row -> UUID.fromString(row.get(0, String.class)));
     }
 
-    /** Ids of the owner's models matching a prepared FTS5 query, best match first. */
-    public List<UUID> search(UUID owner, String match, long offset, int limit) {
-        return database.resultQuery("""
-                SELECT m.id FROM model_search
-                JOIN model_search_docs d ON d.doc_id = model_search.rowid
-                JOIN models m ON m.id = d.model_id
-                WHERE model_search MATCH ? AND m.owner_id = ?
-                ORDER BY bm25(model_search, 10.0, 2.0, 5.0, 1.0), m.updated_at DESC, m.id
-                LIMIT ? OFFSET ?""", match, owner.toString(), limit, offset)
-                .fetch(row -> UUID.fromString(row.get(0, String.class)));
+    public Set<UUID> favorites(UUID owner, List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(database.select(MODEL_FAVORITES.MODEL_ID).from(MODEL_FAVORITES)
+                .where(MODEL_FAVORITES.OWNER_ID.eq(owner.toString())
+                        .and(MODEL_FAVORITES.MODEL_ID.in(ids.stream().map(UUID::toString).toList())))
+                .fetch(row -> UUID.fromString(row.value1())));
+    }
+
+    /** Idempotent. Returns false when the owner has no such model. */
+    public boolean setFavorite(UUID owner, UUID id, boolean favorite) {
+        if (!exists(owner, id)) {
+            return false;
+        }
+        if (favorite) {
+            database.insertInto(MODEL_FAVORITES, MODEL_FAVORITES.MODEL_ID, MODEL_FAVORITES.OWNER_ID, MODEL_FAVORITES.CREATED_AT)
+                    .values(id.toString(), owner.toString(), System.currentTimeMillis()).onConflictDoNothing().execute();
+        } else {
+            database.deleteFrom(MODEL_FAVORITES).where(MODEL_FAVORITES.OWNER_ID.eq(owner.toString())
+                    .and(MODEL_FAVORITES.MODEL_ID.eq(id.toString()))).execute();
+        }
+        return true;
     }
 
     public List<LibraryModel> findAll(UUID owner, List<UUID> ids) {
@@ -113,6 +173,6 @@ public class ModelRepository {
     private static LibraryModel view(String id, String title, String description, String author, String sourceUrl,
             String license, long createdAt, long updatedAt, String draftId) {
         return new LibraryModel(UUID.fromString(id), title, description, author, sourceUrl, license, createdAt, updatedAt,
-                draftId == null ? null : UUID.fromString(draftId), null, List.of(), List.of());
+                draftId == null ? null : UUID.fromString(draftId), null, List.of(), List.of(), false);
     }
 }

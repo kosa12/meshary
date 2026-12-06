@@ -4,9 +4,9 @@ import io.printory.exception.InvalidModelMetadataException;
 import io.printory.exception.InvalidPageException;
 import io.printory.exception.ModelNotFoundException;
 import io.printory.model.LibraryModel;
+import io.printory.model.ModelFilter;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
-import io.printory.model.SearchQuery;
 import io.printory.repository.LabelRepository;
 import io.printory.repository.ModelRepository;
 import java.net.URI;
@@ -27,25 +27,29 @@ public class ModelLibrary {
     private final ModelThumbnails thumbnails;
     private final LabelRepository labels;
 
-    public ModelPage list(UUID owner, int page, int size, String query) {
+    public ModelPage list(UUID owner, int page, int size, ModelFilter filter) {
         if (page < 0 || size < 1 || size > 50) {
             throw new InvalidPageException();
         }
-        var match = SearchQuery.parse(query);
-        List<LibraryModel> entries;
-        if (match == null) {
-            entries = models.list(owner, (long) page * size, size + 1);
-        } else if (match.isEmpty()) {
-            entries = List.of();
-        } else {
-            var ranked = models.search(owner, match, (long) page * size, size + 1);
-            var byId = models.findAll(owner, ranked).stream().collect(Collectors.toMap(LibraryModel::id, model -> model));
-            entries = ranked.stream().map(byId::get).filter(Objects::nonNull).toList();
+        List<LibraryModel> entries = List.of();
+        if (filter.match() == null || !filter.match().isEmpty()) {
+            var ids = models.ids(owner, filter, (long) page * size, size + 1);
+            var byId = models.findAll(owner, ids).stream().collect(Collectors.toMap(LibraryModel::id, model -> model));
+            entries = ids.stream().map(byId::get).filter(Objects::nonNull).toList();
         }
         var visible = entries.stream().limit(size).toList();
-        var memberships = labels.memberships(owner, visible.stream().map(LibraryModel::id).toList());
-        var cards = visible.stream().map(model -> withThumbnail(owner, withLabels(model, memberships))).toList();
+        var visibleIds = visible.stream().map(LibraryModel::id).toList();
+        var memberships = labels.memberships(owner, visibleIds);
+        var favorites = models.favorites(owner, visibleIds);
+        var cards = visible.stream().map(model -> withThumbnail(owner,
+                withLabels(model, memberships).withFavorite(favorites.contains(model.id())))).toList();
         return new ModelPage(cards, entries.size() > size);
+    }
+
+    public void setFavorite(UUID owner, UUID id, boolean favorite) {
+        if (!models.setFavorite(owner, id, favorite)) {
+            throw new ModelNotFoundException();
+        }
     }
 
     public LibraryModel get(UUID owner, UUID id) {
@@ -68,7 +72,8 @@ public class ModelLibrary {
     }
 
     private LibraryModel decorate(UUID owner, LibraryModel model) {
-        return withThumbnail(owner, withLabels(model, labels.memberships(owner, List.of(model.id()))));
+        return withThumbnail(owner, withLabels(model, labels.memberships(owner, List.of(model.id())))
+                .withFavorite(models.favorites(owner, List.of(model.id())).contains(model.id())));
     }
 
     private static LibraryModel withLabels(LibraryModel model, java.util.Map<UUID, LabelRepository.Memberships> memberships) {

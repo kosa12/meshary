@@ -3,7 +3,8 @@ package io.printory.model;
 import java.util.Locale;
 
 public enum LabelKind {
-    COLLECTION("collections"), TAG("tags");
+    COLLECTION("collections"),
+    TAG("tags");
 
     private final String path;
 

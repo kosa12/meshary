@@ -2,6 +2,7 @@ package io.printory.controller;
 
 import io.printory.model.AccountPrincipal;
 import io.printory.model.LibraryModel;
+import io.printory.model.ModelFilter;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
 import io.printory.service.ModelLibrary;
@@ -31,8 +32,10 @@ class ModelController {
 
     @GetMapping
     ModelPage list(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String q) {
-        return library.list(principal.getId(), page, size, q);
+            @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String q, @RequestParam(required = false) String collection,
+            @RequestParam(required = false) String tag, @RequestParam(required = false) String format,
+            @RequestParam(defaultValue = "false") boolean favorite, @RequestParam(required = false) String sort) {
+        return library.list(principal.getId(), page, size, ModelFilter.parse(q, collection, tag, format, favorite, sort));
     }
 
     @GetMapping("/{id}")
@@ -50,6 +53,18 @@ class ModelController {
     LibraryModel update(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID id,
             @ModelAttribute ModelMetadata metadata) {
         return library.update(principal.getId(), id, metadata);
+    }
+
+    @PutMapping("/{id}/favorite")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void favorite(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID id) {
+        library.setFavorite(principal.getId(), id, true);
+    }
+
+    @DeleteMapping("/{id}/favorite")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void unfavorite(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID id) {
+        library.setFavorite(principal.getId(), id, false);
     }
 
     @DeleteMapping("/{id}")

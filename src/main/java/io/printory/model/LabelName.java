@@ -10,7 +10,8 @@ public record LabelName(String display, String key) {
     static final int MAX_LENGTH = 50;
 
     public static LabelName parse(String input, LabelKind kind) {
-        var display = input == null ? "" : input.strip().replaceAll("\\s+", " ");
+        // \p{Z} covers non-breaking and ideographic spaces, which \s and strip() leave alone.
+        var display = input == null ? "" : input.replaceAll("[\\s\\p{Z}]+", " ").strip();
         if (display.isEmpty() || display.codePointCount(0, display.length()) > MAX_LENGTH
                 || display.codePoints().anyMatch(point -> Character.isISOControl(point)
                 || Character.getType(point) == Character.FORMAT || Character.getType(point) == Character.SURROGATE)) {

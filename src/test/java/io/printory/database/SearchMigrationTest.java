@@ -28,7 +28,7 @@ class SearchMigrationTest {
             statement.execute("INSERT INTO model_labels (model_id, label_id, owner_id, created_at) VALUES ('m1', 'l1', 'a1', 1)");
         }
 
-        assertThat(Flyway.configure().dataSource(url, null, null).load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(Flyway.configure().dataSource(url, null, null).target("9").load().migrate().migrationsExecuted).isEqualTo(1);
         try (var connection = DriverManager.getConnection(url); var statement = connection.createStatement()) {
             statement.execute("PRAGMA foreign_keys = ON");
             assertThat(matches(statement, "reducer")).containsExactly("m1");
