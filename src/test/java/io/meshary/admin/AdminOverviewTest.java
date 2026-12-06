@@ -13,9 +13,7 @@ import java.util.UUID;
 
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.info.BuildProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -38,9 +36,6 @@ class AdminOverviewTest extends HttpIntegrationTest {
     @Autowired
     private DSLContext database;
 
-    @Autowired
-    private ObjectProvider<BuildProperties> buildProperties;
-
     @Test
     void showsAdminOnlyTotalsWithDeduplicationUnreferencedBytesAndMissingOriginals() throws Exception {
         try (var admin = browser(); var member = browser(); var anonymous = browser()) {
@@ -48,9 +43,7 @@ class AdminOverviewTest extends HttpIntegrationTest {
             assertProblem(get(anonymous, OVERVIEW), 401, "authentication_required");
 
             var empty = read(get(admin, OVERVIEW), 200);
-            var build = buildProperties.getIfAvailable();
-            var version = build == null ? null : build.getVersion();
-            assertThat(empty.path("version").asString()).isEqualTo(version == null ? "development" : version);
+            assertThat(empty.has("version")).isFalse();
             assertThat(empty.path("databaseStatus").asString()).isEqualTo("UP");
             assertThat(empty.path("filesDirectory").asString()).isEqualTo(dataDir.toRealPath().resolve("models").toString());
             assertThat(empty.path("usableDiskBytes").isIntegralNumber()).isTrue();

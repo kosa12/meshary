@@ -304,9 +304,12 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .settings-action { display: flex; width: 100%; justify-content: flex-start; gap: var(--space-sm); min-height: 3.25rem; padding: 0 var(--space-md); border: 0; border-radius: 0; background: none; font-size: var(--text-sm); }
 .settings-panel > .settings-action:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .settings-action:hover:not(:disabled) { background: color-mix(in oklab, var(--color-paper) 40%, var(--color-plate)); border-color: transparent; }
+.settings-panel > * + .settings-action { border-top: var(--rule-hair) solid var(--color-rule-soft); }
 .settings-action > svg:first-child { color: var(--color-accent); }
 .settings-action small { margin-left: auto; color: var(--color-muted); font-weight: 400; }
 .settings-action small + .chevron { margin-left: 0; }
+.settings-action { text-decoration: none; }
+.settings-row span > svg { vertical-align: -0.15em; }
 .settings-action .chevron { margin-left: auto; color: var(--color-muted); }
 .account { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: var(--color-accent); font-weight: 650; }

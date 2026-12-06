@@ -7,8 +7,6 @@ import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -18,13 +16,10 @@ public class AdminStatistics {
 
     private final LibraryUsageRepository usage;
     private final BlobStore blobs;
-    private final ObjectProvider<BuildProperties> buildProperties;
 
     public AdminOverview overview() {
         var library = usage.snapshot();
-        var build = buildProperties.getIfAvailable();
-        var version = build == null ? null : build.getVersion();
-        return new AdminOverview(version == null ? "development" : version, "UP", usableDiskBytes(), blobs.filesDirectory().toString(), library);
+        return new AdminOverview("UP", usableDiskBytes(), blobs.filesDirectory().toString(), library);
     }
 
     private @Nullable Long usableDiskBytes() {

@@ -5,7 +5,6 @@ import { Toast } from '../../components/Toast'
 import { formatBytes } from './formatBytes'
 
 type Overview = {
-  version: string
   databaseStatus: string
   usableDiskBytes: number | null
   filesDirectory: string
@@ -87,7 +86,6 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
       {overview && library && (
         <div className="settings-panel">
           <dl className="storage-overview">
-            <dt>Meshary version</dt><dd>{overview.version}</dd>
             <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
             <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
             <dt>Files location</dt><dd><code>{overview.filesDirectory}</code></dd>

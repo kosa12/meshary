@@ -5,7 +5,7 @@ import { AdminOverview } from '../../../src/features/admin'
 import { installFetch, problem } from '../../support/fakeApi'
 
 const overview = (overrides = {}) => ({
-  version: '1.2.3', databaseStatus: 'UP', usableDiskBytes: 5 * 1024 ** 3, filesDirectory: '/data/models',
+  databaseStatus: 'UP', usableDiskBytes: 5 * 1024 ** 3, filesDirectory: '/data/models',
   library: { accounts: 3, models: 1234, files: 20, logicalBytes: 1536, storedOriginalBytes: 512, unavailableOriginals: 2 },
   ...overrides,
 })
@@ -14,7 +14,7 @@ describe('AdminOverview', () => {
   test('shows storage figures with readable units', async () => {
     installFetch(['GET', /\/admin\/overview$/, () => overview()])
     render(<AdminOverview refreshSession={async () => {}} />)
-    expect(await screen.findByText('1.2.3')).toBeTruthy()
+    expect(await screen.findByText('/data/models')).toBeTruthy()
     expect(screen.getByText('Connected')).toBeTruthy()
     expect(screen.getByText('5 GiB')).toBeTruthy()
     expect(screen.getByText('/data/models')).toBeTruthy()
@@ -38,7 +38,7 @@ describe('AdminOverview', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Statistics are unavailable.')
     failing = false
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByText('1.2.3')).toBeTruthy()
+    expect(await screen.findByText('/data/models')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'Refresh overview' })).toBeTruthy()
   })
@@ -59,7 +59,7 @@ describe('AdminOverview cleanup', () => {
     )
     const user = userEvent.setup()
     render(<AdminOverview refreshSession={async () => {}} />)
-    await screen.findByText('1.2.3')
+    await screen.findByText('/data/models')
     await user.click(screen.getByRole('button', { name: 'Clean up unused files' }))
     expect(await screen.findByText('Removed 2 unused files, freeing 3 MiB.')).toBeTruthy()
     expect(calls.filter((call) => call.method === 'GET' && call.path.endsWith('/admin/overview')).length).toBe(2)
@@ -70,7 +70,7 @@ describe('AdminOverview cleanup', () => {
     installFetch(['GET', /\/admin\/overview$/, () => overview()], ['POST', /\/admin\/storage\/cleanup$/, () => reply])
     const user = userEvent.setup()
     render(<AdminOverview refreshSession={async () => {}} />)
-    await screen.findByText('1.2.3')
+    await screen.findByText('/data/models')
     await user.click(screen.getByRole('button', { name: 'Clean up unused files' }))
     expect(await screen.findByText('Nothing to clean up.')).toBeTruthy()
     reply = { files: 1, bytes: 10, failures: 2 }
