@@ -62,25 +62,31 @@ public class BlobStore implements InitializingBean, HealthIndicator {
     private final BlobRepository blobs;
     private final AccountRepository accounts;
     private final Path dataDirectory;
+    private final String configuredFilesDirectory;
     private final long maxBlobBytes;
     private final Object[] locks = IntStream.range(0, 32).mapToObj(_ -> new Object()).toArray();
     private Path modelsDirectory;
 
     public BlobStore(BlobRepository blobs, AccountRepository accounts, @Value("${meshary.data-dir}") String dataDirectory,
-            @Value("${meshary.storage.max-blob-bytes}") long maxBlobBytes) {
+            @Value("${meshary.files-dir:}") String filesDirectory, @Value("${meshary.storage.max-blob-bytes}") long maxBlobBytes) {
         if (maxBlobBytes < 1) {
             throw new IllegalArgumentException("The storage byte limit must be positive");
         }
         this.blobs = blobs;
         this.accounts = accounts;
         this.dataDirectory = Path.of(dataDirectory);
+        this.configuredFilesDirectory = filesDirectory.trim();
         this.maxBlobBytes = maxBlobBytes;
     }
 
     @Override
     public void afterPropertiesSet() throws IOException {
-        modelsDirectory = dataDirectory.toRealPath().resolve("models");
-        requireDirectory(modelsDirectory, true);
+        if (configuredFilesDirectory.isEmpty()) {
+            modelsDirectory = dataDirectory.toRealPath().resolve("models");
+            requireDirectory(modelsDirectory, true);
+        } else {
+            modelsDirectory = customFilesDirectory(Path.of(configuredFilesDirectory));
+        }
         String cursor = "";
         while (true) {
             var batch = blobs.scanAfter(cursor, RECOVERY_BATCH_SIZE);
@@ -92,6 +98,27 @@ public class BlobStore implements InitializingBean, HealthIndicator {
                 cursor = row.id();
             }
         }
+    }
+
+    /** A chosen files directory must already exist: a typo or an unmounted volume must not silently start an empty library. */
+    private static Path customFilesDirectory(Path configured) throws IOException {
+        if (!configured.isAbsolute()) {
+            throw new IllegalStateException("MESHARY_FILES_DIR must be an absolute path");
+        }
+        if (!Files.isDirectory(configured)) {
+            throw new IllegalStateException("MESHARY_FILES_DIR must be an existing directory: " + configured);
+        }
+        var real = configured.toRealPath();
+        if (!Files.isWritable(real)) {
+            throw new IllegalStateException("MESHARY_FILES_DIR is not writable: " + real);
+        }
+        requireDirectory(real, false);
+        return real;
+    }
+
+    /** Where model files are stored. */
+    public Path filesDirectory() {
+        return modelsDirectory;
     }
 
     // The caller supplies the authorized owner and closes the input stream.

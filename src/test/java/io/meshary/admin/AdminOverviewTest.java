@@ -52,6 +52,7 @@ class AdminOverviewTest extends HttpIntegrationTest {
             var version = build == null ? null : build.getVersion();
             assertThat(empty.path("version").asString()).isEqualTo(version == null ? "development" : version);
             assertThat(empty.path("databaseStatus").asString()).isEqualTo("UP");
+            assertThat(empty.path("filesDirectory").asString()).isEqualTo(dataDir.toRealPath().resolve("models").toString());
             assertThat(empty.path("usableDiskBytes").isIntegralNumber()).isTrue();
             assertThat(empty.path("usableDiskBytes").asLong()).isNotNegative();
             assertUsage(empty, new LibraryUsage(1, 0, 0, 0, 0, 0));
@@ -76,7 +77,8 @@ class AdminOverviewTest extends HttpIntegrationTest {
             var populated = get(admin, OVERVIEW);
             assertThat(populated.headers().firstValue("Cache-Control").orElseThrow()).contains("no-store");
             assertThat(populated.body()).doesNotContain("private-member", "Private fixture", "private-gear.stl",
-                    ownerId.toString(), modelId.toString(), original.sha256(), dataDir.toString());
+                    ownerId.toString(), modelId.toString(), original.sha256());
+            // The files location is shown to administrators on purpose, so the data directory prefix is expected.
             assertUsage(read(populated, 200), new LibraryUsage(2, 1, 2, 12, 15, 0));
 
             Files.delete(dataDir.resolve("models").resolve(ownerId.toString()).resolve(original.sha256()));

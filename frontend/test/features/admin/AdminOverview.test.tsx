@@ -5,7 +5,7 @@ import { AdminOverview } from '../../../src/features/admin'
 import { installFetch, problem } from '../../support/fakeApi'
 
 const overview = (overrides = {}) => ({
-  version: '1.2.3', databaseStatus: 'UP', usableDiskBytes: 5 * 1024 ** 3,
+  version: '1.2.3', databaseStatus: 'UP', usableDiskBytes: 5 * 1024 ** 3, filesDirectory: '/data/models',
   library: { accounts: 3, models: 1234, files: 20, logicalBytes: 1536, storedOriginalBytes: 512, unavailableOriginals: 2 },
   ...overrides,
 })
@@ -17,6 +17,7 @@ describe('AdminOverview', () => {
     expect(await screen.findByText('1.2.3')).toBeTruthy()
     expect(screen.getByText('Connected')).toBeTruthy()
     expect(screen.getByText('5 GiB')).toBeTruthy()
+    expect(screen.getByText('/data/models')).toBeTruthy()
     expect(screen.getByText('1.5 KiB')).toBeTruthy()
     expect(screen.getByText('512 B')).toBeTruthy()
     expect(screen.getByText((1234).toLocaleString())).toBeTruthy()

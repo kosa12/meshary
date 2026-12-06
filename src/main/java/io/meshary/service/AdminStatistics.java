@@ -24,7 +24,7 @@ public class AdminStatistics {
         var library = usage.snapshot();
         var build = buildProperties.getIfAvailable();
         var version = build == null ? null : build.getVersion();
-        return new AdminOverview(version == null ? "development" : version, "UP", usableDiskBytes(), library);
+        return new AdminOverview(version == null ? "development" : version, "UP", usableDiskBytes(), blobs.filesDirectory().toString(), library);
     }
 
     private @Nullable Long usableDiskBytes() {

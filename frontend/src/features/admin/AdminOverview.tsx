@@ -8,6 +8,7 @@ type Overview = {
   version: string
   databaseStatus: string
   usableDiskBytes: number | null
+  filesDirectory: string
   library: {
     accounts: number
     models: number
@@ -89,6 +90,7 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
             <dt>Meshary version</dt><dd>{overview.version}</dd>
             <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
             <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
+            <dt>Files location</dt><dd><code>{overview.filesDirectory}</code></dd>
             <dt>Accounts</dt><dd>{library.accounts.toLocaleString()}</dd>
             <dt>Models</dt><dd>{library.models.toLocaleString()}</dd>
             <dt>File references</dt><dd>{library.files.toLocaleString()}</dd>

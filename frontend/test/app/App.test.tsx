@@ -12,7 +12,7 @@ const libraryRoutes = [
   ['GET', /\/(collections|tags)$/, () => []],
   ['GET', /\/admin\/accounts$/, () => [{ ...owner, enabled: true }]],
   ['GET', /\/admin\/overview$/, () => ({
-    version: '1.0', databaseStatus: 'UP', usableDiskBytes: 1024,
+    version: '1.0', databaseStatus: 'UP', usableDiskBytes: 1024, filesDirectory: '/data/models',
     library: { accounts: 1, models: 0, files: 0, logicalBytes: 0, storedOriginalBytes: 0, unavailableOriginals: 0 },
   })],
 ] as Parameters<typeof installFetch>
