@@ -96,7 +96,7 @@ export function RevisionPreview({ modelId, title, close, refreshSession, thumbna
       {!target && <p role={failed ? 'alert' : 'status'}>{message}</p>}
       {target && failed && <p role="alert">{message}</p>}
       {target && (
-        <PreviewBoundary key={target.file.id}>
+        <PreviewBoundary resetKey={target.file.id}>
           <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
             <MeshViewer url={target.url} sizeBytes={target.file.sizeBytes} format={target.format}
               onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy} onExtracted={() => {}} />

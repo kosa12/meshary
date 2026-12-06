@@ -215,7 +215,7 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
         <div className="panel-head">
           <h5 className="file-path">{preview.path}</h5>
         </div>
-        <PreviewBoundary key={preview.id}>
+        <PreviewBoundary resetKey={preview.id}>
           <Suspense fallback={<p role="status">Loading 3D viewer…</p>}>
             <MeshViewer url={`${base}/${preview.id}`} sizeBytes={preview.sizeBytes} format={preview.format}
               onThumbnail={saveThumbnail} thumbnailBusy={thumbnailBusy}

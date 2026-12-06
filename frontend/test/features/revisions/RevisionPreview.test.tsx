@@ -36,13 +36,16 @@ describe('RevisionPreview', () => {
       ['GET', /\/revisions$/, () => revisions],
       ['GET', /\/revisions\/r2\/files$/, () => [file('f0', 'notes.pdf'), file('f1', 'gear.stl'), file('f2', 'lid.obj')]])
     render(<RevisionPreview {...props} />)
-    expect((await screen.findByTestId('viewer')).textContent).toContain('/files/f1')
+    const viewer = await screen.findByTestId('viewer')
+    expect(viewer.textContent).toContain('/files/f1')
     const user = userEvent.setup()
     const lid = screen.getByRole('button', { name: 'lid.obj' })
     expect(screen.queryByRole('button', { name: 'notes.pdf' })).toBeNull()
     await user.click(lid)
     expect(screen.getByTestId('viewer').textContent).toContain('obj /api/v1/models/m1/revisions/r2/files/f2')
     expect(lid.getAttribute('aria-pressed')).toBe('true')
+    // The same viewer element is kept, so the 3D canvas is not rebuilt; only what it shows changes.
+    expect(screen.getByTestId('viewer')).toBe(viewer)
   })
 
   test('says so when the current revision has nothing to preview, or loading fails', async () => {

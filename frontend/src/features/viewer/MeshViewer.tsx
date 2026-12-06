@@ -9,7 +9,8 @@ import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshDat
 
 type ViewRequest = { reset: boolean }
 type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean }
-type LoadState = { status: string } | { mesh: MeshData } | { error: string }
+/** The last mesh stays on screen while the next file loads, so the 3D canvas is kept and only the model changes. */
+type LoadState = { mesh: MeshData | null; status: string | null; error: string | null }
 type SaveThumbnail = (image: Blob) => Promise<void>
 
 function MeshScene({ mesh, options, view, capture }: {
@@ -213,33 +214,34 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
   thumbnailBusy: boolean
   onExtracted: (report: ExtractionReport) => void
 }) {
-  const [state, setState] = useState<LoadState>({ status: 'Loading mesh…' })
+  const [state, setState] = useState<LoadState>({ mesh: null, status: 'Loading mesh…', error: null })
   const extracted = useRef(onExtracted)
   extracted.current = onExtracted
 
   useEffect(() => {
     let worker: Worker
+    setState((current) => ({ mesh: current.mesh, status: 'Loading mesh…', error: null }))
     try {
       checkPreviewSize(sizeBytes)
       worker = new Worker(new URL('./mesh.worker.ts', import.meta.url), { type: 'module' })
     } catch (failure) {
       const error = failure instanceof Error ? failure.message : 'The mesh could not be loaded.'
-      setState({ error })
+      setState({ mesh: null, status: null, error })
       extracted.current(extractionReport({ error }))
       return
     }
     let timer: ReturnType<typeof setTimeout>
-    function finish(next: LoadState) {
+    function finish(result: { mesh: MeshData } | { error: string }) {
       clearTimeout(timer)
       worker.terminate()
-      setState(next)
-      if ('mesh' in next || 'error' in next) extracted.current(extractionReport('mesh' in next ? next.mesh : next))
+      setState('mesh' in result ? { mesh: result.mesh, status: null, error: null } : { mesh: null, status: null, error: result.error })
+      extracted.current(extractionReport('mesh' in result ? result.mesh : result))
     }
     timer = setTimeout(() => finish({ error: 'The file took too long to download.' }), 60_000)
     worker.onmessage = ({ data }: MessageEvent<MeshReply>) => {
       if (data.type === 'parsing') {
         clearTimeout(timer)
-        setState({ status: 'Parsing mesh…' })
+        setState((current) => ({ ...current, status: 'Parsing mesh…' }))
         timer = setTimeout(() => finish({ error: 'The mesh took too long to parse.' }), format === 'step' ? 60_000 : 15_000)
       } else {
         finish(data.type === 'ready' ? { mesh: data.mesh } : { error: data.message })
@@ -253,12 +255,15 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
     }
   }, [url, sizeBytes, format])
 
-  if ('status' in state) return <p role="status">{state.status}</p>
-  if ('error' in state) return <p role="alert">{state.error}</p>
-  const { mesh } = state
+  const { mesh, status, error } = state
+  if (error) return <p role="alert">{error}</p>
+  if (!mesh) return <p role="status">{status}</p>
   return (
     <>
-      <MeshViewport mesh={mesh} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />
+      <div className="viewer-stage">
+        <MeshViewport mesh={mesh} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />
+        {status && <p role="status" className="viewer-status">{status}</p>}
+      </div>
       <dl className="mesh-measurements">
         <dt>Dimensions (X × Y × Z)</dt><dd>{mesh.dimensions.map(dimension).join(' × ')} {mesh.unit ?? 'file units'}</dd>
         <dt>Triangles</dt><dd>{mesh.triangles.toLocaleString()}</dd>

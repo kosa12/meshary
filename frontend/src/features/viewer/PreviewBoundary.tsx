@@ -1,10 +1,15 @@
 import { Component, type ReactNode } from 'react'
 
-export class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+/** Shows a message when the 3D viewer crashes; it tries again when `resetKey` changes (another file was chosen). */
+export class PreviewBoundary extends Component<{ children: ReactNode; resetKey?: string }, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+
+  componentDidUpdate(previous: { resetKey?: string }) {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false })
   }
 
   render() {
