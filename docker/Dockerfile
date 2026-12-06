@@ -25,7 +25,7 @@ RUN useradd --system --uid 10001 --user-group --no-create-home meshary \
 COPY --from=build --chown=meshary:meshary /build/target/Meshary /app/meshary
 # The license of Meshary and of the components inside the executable.
 COPY LICENSE /licenses/LICENSE
-COPY docs/THIRD_PARTY.md /licenses/THIRD_PARTY.md
+COPY licenses/THIRD_PARTY.md /licenses/THIRD_PARTY.md
 COPY licenses /licenses/third-party
 ENV MESHARY_DATA_DIR=/data \
     MESHARY_FILES_DIR=/files

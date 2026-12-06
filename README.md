@@ -127,9 +127,11 @@ Planned, in no fixed order:
 - **ARM64 image:** a build for Raspberry Pi and Apple-silicon machines, next to the AMD64 one.
 - **Resource measurements:** memory use under heavy uploads and previews, to confirm the 512 MiB budget.
 - **Your devices:** a list of the places you are signed in, with the option to sign one out.
-- **Source link:** a "Source code" link inside the app, for the AGPL.
 
 ## License
 
 Meshary is free software under the **GNU Affero General Public License, version 3 or later** (see [LICENSE](LICENSE)). If you
 run a modified version as a network service, the AGPL requires you to offer its source code to the people who use it.
+
+The components Meshary includes, and their licenses, are listed in [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md); their
+license files are in [licenses/](licenses/) and in `/licenses` inside the Docker image.
