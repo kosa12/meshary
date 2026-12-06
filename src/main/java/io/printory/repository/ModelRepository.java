@@ -33,6 +33,26 @@ public class ModelRepository {
                 .limit(limit).offset(offset).fetch(Records.mapping(ModelRepository::view));
     }
 
+    /** Ids of the owner's models matching a prepared FTS5 query, best match first. */
+    public List<UUID> search(UUID owner, String match, long offset, int limit) {
+        return database.resultQuery("""
+                SELECT m.id FROM model_search
+                JOIN model_search_docs d ON d.doc_id = model_search.rowid
+                JOIN models m ON m.id = d.model_id
+                WHERE model_search MATCH ? AND m.owner_id = ?
+                ORDER BY bm25(model_search, 10.0, 2.0, 5.0, 1.0), m.updated_at DESC, m.id
+                LIMIT ? OFFSET ?""", match, owner.toString(), limit, offset)
+                .fetch(row -> UUID.fromString(row.get(0, String.class)));
+    }
+
+    public List<LibraryModel> findAll(UUID owner, List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return byOwner(database, owner).and(MODELS.ID.in(ids.stream().map(UUID::toString).toList()))
+                .fetch(Records.mapping(ModelRepository::view));
+    }
+
     public Optional<LibraryModel> find(UUID owner, UUID id) {
         return find(database, owner, id);
     }

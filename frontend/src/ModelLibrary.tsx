@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from './authApi'
 import { LabelChips, LabelManager, ModelLabels, type LabelRef } from './Labels'
 import { DraftFiles } from './DraftFiles'
@@ -40,12 +40,14 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [search, setSearch] = useState('')
+  const applied = useRef('')
 
   async function load(targetPage: number) {
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(`${api}/models?page=${targetPage}`)
+      const response = await fetch(`${api}/models?page=${targetPage}${applied.current ? `&q=${encodeURIComponent(applied.current)}` : ''}`)
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
       const data = await response.json() as ModelPage
@@ -139,12 +141,17 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
           </div>
         </form>
       )}
+      {!editor && <form role="search" onSubmit={(event) => { event.preventDefault(); applied.current = search.trim(); void load(0) }}>
+        <label>Search models<input type="search" value={search} maxLength={200} onChange={(event) => setSearch(event.target.value)} /></label>
+        <button type="submit" disabled={loading}>Search</button>
+        {applied.current && <button type="button" disabled={loading} onClick={() => { applied.current = ''; setSearch(''); void load(0) }}>Clear search</button>}
+      </form>}
       {!editor && <LabelManager refreshSession={refreshSession} changed={() => void load(page)} />}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Loading models…</p>}
       {!loading && results === null && <button type="button" onClick={() => load(page)}>Retry library load</button>}
-      {!loading && results?.items.length === 0 && <p>Your library is empty.</p>}
+      {!loading && results?.items.length === 0 && <p>{applied.current ? `No models match “${applied.current}”.` : 'Your library is empty.'}</p>}
       {results?.items.map((item) => (
         <article className="model" key={item.id}>
           <div className="model-heading">

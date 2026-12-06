@@ -149,7 +149,7 @@
                             <generator>
                                 <database>
                                     <name>org.jooq.meta.sqlite.SQLiteDatabase</name>
-                                    <excludes>flyway_schema_history|sqlite_.*</excludes>
+                                    <excludes>flyway_schema_history|sqlite_.*|model_search.*</excludes>
                                     <!-- jOOQ parses each SQLite table in isolation when importing checks. -->
                                     <includeCheckConstraints>false</includeCheckConstraints>
                                 </database>

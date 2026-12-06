@@ -31,8 +31,8 @@ class ModelController {
 
     @GetMapping
     ModelPage list(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return library.list(principal.getId(), page, size);
+            @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String q) {
+        return library.list(principal.getId(), page, size, q);
     }
 
     @GetMapping("/{id}")

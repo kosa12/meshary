@@ -6,12 +6,15 @@ import io.printory.exception.ModelNotFoundException;
 import io.printory.model.LibraryModel;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
+import io.printory.model.SearchQuery;
 import io.printory.repository.LabelRepository;
 import io.printory.repository.ModelRepository;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,11 +27,21 @@ public class ModelLibrary {
     private final ModelThumbnails thumbnails;
     private final LabelRepository labels;
 
-    public ModelPage list(UUID owner, int page, int size) {
+    public ModelPage list(UUID owner, int page, int size, String query) {
         if (page < 0 || size < 1 || size > 50) {
             throw new InvalidPageException();
         }
-        var entries = models.list(owner, (long) page * size, size + 1);
+        var match = SearchQuery.parse(query);
+        List<LibraryModel> entries;
+        if (match == null) {
+            entries = models.list(owner, (long) page * size, size + 1);
+        } else if (match.isEmpty()) {
+            entries = List.of();
+        } else {
+            var ranked = models.search(owner, match, (long) page * size, size + 1);
+            var byId = models.findAll(owner, ranked).stream().collect(Collectors.toMap(LibraryModel::id, model -> model));
+            entries = ranked.stream().map(byId::get).filter(Objects::nonNull).toList();
+        }
         var visible = entries.stream().limit(size).toList();
         var memberships = labels.memberships(owner, visible.stream().map(LibraryModel::id).toList());
         var cards = visible.stream().map(model -> withThumbnail(owner, withLabels(model, memberships))).toList();
