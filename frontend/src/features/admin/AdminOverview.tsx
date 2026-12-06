@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, requireSuccess } from './authApi'
+import { api, requireSuccess } from '../../api/client'
+import { formatBytes } from './formatBytes'
 
 type Overview = {
   version: string
@@ -13,16 +14,6 @@ type Overview = {
     storedOriginalBytes: number
     unavailableOriginals: number
   }
-}
-
-function formatBytes(bytes: number) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
-  let unit = 0
-  while (bytes >= 1024 && unit < units.length - 1) {
-    bytes /= 1024
-    unit++
-  }
-  return `${bytes.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`
 }
 
 export function AdminOverview({ refreshSession }: { refreshSession: () => Promise<void> }) {

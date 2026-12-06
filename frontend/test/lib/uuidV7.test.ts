@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { uuidV7 } from '../src/uuidV7'
+import { uuidV7 } from '../../src/lib/uuidV7'
 
 describe('uuidV7', () => {
   test('sets the version, variant and timestamp fields', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { parseMesh } from '../src/viewer/meshGeometry'
+import { parseMesh } from '../../../src/features/viewer/meshGeometry'
 import {
   checkPreviewSize, extractionReport, MAX_PREVIEW_BYTES, MAX_TRIANGLES, meshFormat, PARSER_VERSION,
-} from '../src/viewer/meshPreview'
+} from '../../../src/features/viewer/meshPreview'
 
 const encode = (text: string) => new TextEncoder().encode(text).buffer
 const stl = `solid part

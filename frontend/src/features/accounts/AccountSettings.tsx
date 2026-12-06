@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, requireSuccess, write, type CurrentUser } from './authApi'
+import { api, requireSuccess, write } from '../../api/client'
+import type { CurrentUser } from '../auth/types'
 
 type Account = CurrentUser & { enabled: boolean }
 type Props = { user: CurrentUser; refreshSession: () => Promise<void> }

@@ -1,4 +1,4 @@
-import { requireSuccess } from '../authApi'
+import { requireSuccess } from '../../api/client'
 import { normalizeMesh, parseMesh } from './meshGeometry'
 import { checkPreviewSize, type MeshReply, type MeshRequest } from './meshPreview'
 

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import occtimportjs from 'occt-import-js'
-import { normalizeMesh } from '../src/viewer/meshGeometry'
-import { MAX_TRIANGLES, meshFormat } from '../src/viewer/meshPreview'
-import { stepPositions } from '../src/viewer/stepGeometry'
+import { normalizeMesh } from '../../../src/features/viewer/meshGeometry'
+import { MAX_TRIANGLES, meshFormat } from '../../../src/features/viewer/meshPreview'
+import { stepPositions } from '../../../src/features/viewer/stepGeometry'
 
 // Reads a sample from the pinned dependency instead of vendoring third-party CAD files.
 const sample = readFileSync('node_modules/occt-import-js/test/testfiles/cube-10x10mm/Cube 10x10.stp')

@@ -1,9 +1,5 @@
 export const api = '/api/v1'
 
-export type AccountRole = 'ADMIN' | 'USER'
-
-export type CurrentUser = { id: string; username: string; role: AccountRole }
-
 export async function csrfHeader(signal?: AbortSignal): Promise<Record<string, string>> {
   const csrf = await fetch(`${api}/auth/csrf`, { signal })
   if (!csrf.ok) throw new Error('Could not start a secure request.')

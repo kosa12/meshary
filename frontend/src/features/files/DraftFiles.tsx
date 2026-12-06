@@ -1,73 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { api, csrfHeader, requireSuccess } from './authApi'
-import { meshFormat, type ExtractionReport, type MeshFormat } from './viewer/meshPreview'
-import { uuidV7 } from './uuidV7'
-import { PreviewBoundary } from './viewer/PreviewBoundary'
+import { api, csrfHeader, requireSuccess } from '../../api/client'
+import { uuidV7 } from '../../lib/uuidV7'
+import type { ExtractionReport, MeshFormat } from '../viewer/meshPreview'
+import { PreviewBoundary } from '../viewer/PreviewBoundary'
+import { StoredFileList } from './StoredFileList'
+import { UploadList } from './UploadList'
+import type { DraftFile, FileMetadata, PendingFile, UploadItem } from './types'
+import { upload } from './upload'
 
-const MeshViewer = lazy(() => import('./viewer/MeshViewer'))
-
-const fileKinds = { MESH: 'Mesh', CAD: 'CAD', PROJECT: 'Slicer project', DOCUMENT: 'Document', IMAGE: 'Image' }
-type FileMetadata = {
-  status: 'SUCCEEDED' | 'FAILED'
-  dimensions: number[] | null
-  unit: string | null
-  triangles: number | null
-  objects: number | null
-  error: string | null
-  updatedAt: number
-}
-type DraftFile = {
-  id: string
-  path: string
-  sizeBytes: number
-  kind: keyof typeof fileKinds
-  createdAt: number
-  format: string
-  sha256: string
-  metadata: FileMetadata | null
-}
-type PendingFile = { id: string; file: File; path: string }
-type UploadItem = PendingFile & {
-  status: 'waiting' | 'sending' | 'complete' | 'failed' | 'cancelled'
-  percent: number | null
-  detail?: string
-}
-
-async function upload(base: string, item: PendingFile, signal: AbortSignal, progress: (percent: number) => void) {
-  const headers = await csrfHeader(signal)
-  signal.throwIfAborted()
-  await new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest()
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable) progress(Math.floor(event.loaded * 100 / event.total))
-    }
-    request.onload = () => {
-      if (request.status >= 200 && request.status < 300) resolve()
-      else reject(new Error(request.response?.detail || 'Upload failed. Try again.'))
-    }
-    request.onerror = () => reject(new Error('The upload connection was interrupted. Try again.'))
-    request.onabort = () => reject(signal.reason)
-    const cancel = () => request.abort()
-    request.onloadend = () => signal.removeEventListener('abort', cancel)
-    request.open('PUT', `${base}/${item.id}`)
-    request.responseType = 'json'
-    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
-    request.setRequestHeader('X-Printory-Path', encodeURIComponent(item.path))
-    const body = new FormData()
-    body.append('file', item.file, 'upload')
-    signal.addEventListener('abort', cancel, { once: true })
-    request.send(body)
-  })
-}
-
-function extractionSummary(metadata: FileMetadata | null) {
-  if (!metadata) return 'Not extracted yet. Open the preview or use Extract details.'
-  if (metadata.status === 'FAILED') return `Extraction failed: ${metadata.error}`
-  const [x, y, z] = metadata.dimensions ?? []
-  const size = [x, y, z].map((value) => value.toLocaleString(undefined, { maximumSignificantDigits: 5 })).join(' × ')
-  const objects = metadata.objects === null ? '' : `, ${metadata.objects} objects`
-  return `${size} ${metadata.unit ?? 'file units'}, ${metadata.triangles?.toLocaleString()} triangles${objects}. Measured by your browser and advisory only.`
-}
+const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
 export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailSaved }: {
   modelId: string
@@ -211,59 +152,14 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
             }} /></label>
         )}
       </div>
-      {items.length > 0 && <ul aria-label="Uploads">
-        {items.map((item) => (
-          <li key={item.id}>
-            <span className="file-path">{item.path}</span>{' '}
-            {item.status === 'waiting' && 'Waiting'}
-            {item.status === 'sending' && (
-              <progress max={100} value={item.percent ?? undefined} aria-label={`Uploading ${item.path}`} />
-            )}
-            {item.status === 'complete' && <span role="status">Uploaded</span>}
-            {item.status === 'failed' && <span role="alert">{item.detail}</span>}
-            {item.status === 'cancelled' && <span role="status">Upload cancelled in this browser</span>}
-            {(item.status === 'waiting' || item.status === 'sending') && (
-              <button type="button" aria-label={`Cancel upload of ${item.path}`} onClick={() => {
-                controllers.current.get(item.id)?.abort()
-                update(item.id, { status: 'cancelled' })
-              }}>Cancel</button>
-            )}
-            {(item.status === 'cancelled' || item.status === 'failed') && (
-              <button type="button" disabled={running || loading} aria-label={`Retry upload of ${item.path}`}
-                onClick={() => void send([item])}>Retry</button>
-            )}
-          </li>
-        ))}
-      </ul>}
+      <UploadList items={items} locked={running || loading} onRetry={(item) => void send([item])} onCancel={(item) => {
+        controllers.current.get(item.id)?.abort()
+        update(item.id, { status: 'cancelled' })
+      }} />
       {loading && <p role="status">Loading draft files…</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
       {!loading && files?.length === 0 && <p>No files in this draft.</p>}
-      {files && files.length > 0 && <ul aria-label="Stored files">
-        {files.map((file) => {
-          const format = meshFormat(file.path)
-          return (
-            <li key={file.id}>
-              <a className="file-path" href={`${base}/${file.id}`} download>{file.path}</a>{' '}
-              <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>{' '}
-              {format && <button type="button" aria-label={`Preview ${file.path}`}
-                onClick={() => setPreview({ ...file, format })}>Preview</button>}
-              <details>
-                <summary>File details</summary>
-                <dl className="file-details">
-                  <dt>Format</dt><dd>{file.format.toUpperCase()}</dd>
-                  <dt>Uploaded</dt><dd><time dateTime={new Date(file.createdAt).toISOString()}>
-                    {new Date(file.createdAt).toLocaleString()}
-                  </time></dd>
-                  <dt>SHA-256</dt><dd><code>{file.sha256}</code></dd>
-                  {format && <><dt>Geometry details</dt><dd>{extractionSummary(file.metadata)}</dd></>}
-                </dl>
-                {format && <button type="button" aria-label={`${file.metadata?.status === 'FAILED' ? 'Retry' : 'Run'} extraction for ${file.path}`}
-                  onClick={() => setPreview({ ...file, format })}>{file.metadata?.status === 'FAILED' ? 'Retry extraction' : 'Extract details'}</button>}
-              </details>
-            </li>
-          )
-        })}
-      </ul>}
+      {files && <StoredFileList base={base} files={files} onPreview={setPreview} />}
       {preview && <section aria-label={`Preview of ${preview.path}`}>
         <h5 className="file-path">{preview.path}</h5>
         <button type="button" onClick={() => setPreview(null)}>Close preview</button>

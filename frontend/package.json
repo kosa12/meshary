@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "bun --bun run typecheck && vite build"
+    "build": "bun --bun run typecheck && vite build",
+    "test": "bun test"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
@@ -16,6 +17,10 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",

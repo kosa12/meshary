@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
-import { parseMesh } from '../src/viewer/meshGeometry'
-import { MAX_TRIANGLES } from '../src/viewer/meshPreview'
+import { parseMesh } from '../../../src/features/viewer/meshGeometry'
+import { MAX_TRIANGLES } from '../../../src/features/viewer/meshPreview'
 
 const text = (value: string) => new TextEncoder().encode(value)
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])

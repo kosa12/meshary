@@ -1,0 +1,109 @@
+import { describe, expect, test } from 'bun:test'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { AuthApp } from '../../src/app/App'
+import { empty, installFetch, json, page, problem } from '../support/fakeApi'
+
+const owner = { id: 'u1', username: 'owner', role: 'ADMIN' }
+const member = { id: 'u2', username: 'member', role: 'USER' }
+
+const libraryRoutes = [
+  ['GET', /\/models$/, () => page([])],
+  ['GET', /\/(collections|tags)$/, () => []],
+  ['GET', /\/admin\/accounts$/, () => [{ ...owner, enabled: true }]],
+  ['GET', /\/admin\/overview$/, () => ({
+    version: '1.0', databaseStatus: 'UP', usableDiskBytes: 1024,
+    library: { accounts: 1, models: 0, files: 0, logicalBytes: 0, storedOriginalBytes: 0, unavailableOriginals: 0 },
+  })],
+] as Parameters<typeof installFetch>
+
+describe('AuthApp', () => {
+  test('shows the first-run setup form and creates the administrator', async () => {
+    let created = false
+    const calls = installFetch(
+      ['GET', /\/me$/, () => created ? owner : problem(401, 'Sign in')],
+      ['GET', /\/setup$/, () => ({ required: !created })],
+      ['POST', /\/setup$/, () => { created = true; return json({}, 201) }],
+      ...libraryRoutes,
+    )
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Create the administrator account' })).toBeTruthy()
+    await user.type(screen.getByLabelText('Username'), 'owner')
+    await user.type(screen.getByLabelText('Password'), 'a-long-enough-password')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('owner')).toBeTruthy()
+    const post = calls.find((call) => call.method === 'POST' && call.path.endsWith('/setup'))!
+    expect(post.body).toContain('username=owner')
+    expect(post.headers['x-csrf-token']).toBe('token')
+  })
+
+  test('signs in, reports bad credentials and rate limiting, then signs out', async () => {
+    let signedIn = false
+    const answers = [401, 429, 400, 204]
+    installFetch(
+      ['GET', /\/me$/, () => signedIn ? member : problem(401, 'Sign in')],
+      ['GET', /\/setup$/, () => ({ required: false })],
+      ['POST', /\/auth\/login$/, () => {
+        const status = answers.shift()!
+        signedIn = status === 204
+        return empty(status)
+      }],
+      ['POST', /\/auth\/logout$/, () => { signedIn = false; return empty() }],
+      ...libraryRoutes,
+    )
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    for (const message of ['The username or password was incorrect.', 'Too many sign-in attempts. Try again in a minute.', 'The request failed. Try again.']) {
+      await user.type(screen.getByLabelText('Username'), 'member')
+      await user.type(screen.getByLabelText('Password'), 'wrong-password')
+      await user.click(screen.getByRole('button', { name: 'Sign in' }))
+      expect((await screen.findByRole('alert')).textContent).toBe(message)
+    }
+    await user.type(screen.getByLabelText('Username'), 'member')
+    await user.type(screen.getByLabelText('Password'), 'right-password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('member')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Storage overview' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Manage accounts' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  })
+
+  test('shows the administrator tools only to administrators', async () => {
+    installFetch(['GET', /\/me$/, () => owner], ...libraryRoutes)
+    render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Storage overview' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Manage accounts' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Your library' })).toBeTruthy()
+  })
+
+  test('says Printory is unavailable and recovers on retry', async () => {
+    let up = false
+    installFetch(
+      ['GET', /\/me$/, () => up ? member : problem(503, 'down')],
+      ...libraryRoutes,
+    )
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    expect((await screen.findByRole('alert')).textContent).toContain('Printory is unavailable')
+    up = true
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('member')).toBeTruthy()
+  })
+
+  test('shows a connection error when the sign-in request cannot be sent', async () => {
+    installFetch(['GET', /\/me$/, () => problem(401, 'Sign in')], ['GET', /\/setup$/, () => ({ required: false })])
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    await screen.findByRole('heading', { name: 'Sign in' })
+    const original = globalThis.fetch
+    globalThis.fetch = (() => Promise.reject(new TypeError('offline'))) as unknown as typeof fetch
+    await user.type(screen.getByLabelText('Username'), 'member')
+    await user.type(screen.getByLabelText('Password'), 'whatever-password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not contact Printory. Try again.'))
+    globalThis.fetch = original
+  })
+})
