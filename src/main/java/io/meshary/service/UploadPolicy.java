@@ -78,6 +78,6 @@ public class UploadPolicy {
 
     private Set<String> permittedExtensions() {
         return settings.find(FORMATS).<Set<String>>map(value -> new LinkedHashSet<>(Arrays.asList(value.split(","))))
-                .orElseGet(() -> UploadPath.EXTENSIONS.keySet());
+                .orElseGet(UploadPath.EXTENSIONS::keySet);
     }
 }

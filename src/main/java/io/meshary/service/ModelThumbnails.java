@@ -38,7 +38,7 @@ public class ModelThumbnails implements InitializingBean {
     private final ModelRepository models;
     private final Path dataDirectory;
     private final Semaphore uploads = new Semaphore(2);
-    private final Object[] locks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
+    private final Object[] locks = IntStream.range(0, 32).mapToObj(_ -> new Object()).toArray();
     private Path root;
 
     ModelThumbnails(ModelRepository models, @Value("${meshary.data-dir}") String dataDirectory) {

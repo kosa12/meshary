@@ -2,7 +2,6 @@ package io.meshary.service;
 
 import io.meshary.exception.LabelLimitException;
 import io.meshary.exception.LabelNotFoundException;
-import io.meshary.exception.ModelNotFoundException;
 import io.meshary.model.LabelKind;
 import io.meshary.model.LabelName;
 import io.meshary.model.LabelSummary;

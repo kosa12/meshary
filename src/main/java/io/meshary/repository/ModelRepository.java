@@ -7,7 +7,6 @@ import io.meshary.model.ModelFilter;
 import io.meshary.model.ModelMetadata;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
