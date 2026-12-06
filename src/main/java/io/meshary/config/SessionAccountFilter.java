@@ -3,6 +3,7 @@ package io.meshary.config;
 import io.meshary.exception.UnexpectedServerException;
 import io.meshary.model.AccountPrincipal;
 import io.meshary.service.AuthAccounts;
+import io.meshary.service.PersistentSignIns;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,7 +12,9 @@ import java.io.IOException;
 
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -20,13 +23,24 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 final class SessionAccountFilter extends OncePerRequestFilter {
 
     private final AuthAccounts accounts;
+    private final PersistentSignIns signIns;
+    private final SignInCookie cookie;
     private final HandlerExceptionResolver errors;
+    private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
     private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull FilterChain chain)
             throws ServletException, IOException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) {
+            try {
+                authentication = restore(request, response);
+            } catch (RuntimeException failure) {
+                errors.resolveException(request, response, null, new UnexpectedServerException(failure));
+                return;
+            }
+        }
         if (authentication != null && authentication.getPrincipal() instanceof AccountPrincipal principal) {
             try {
                 if (!accounts.sessionIsCurrent(principal)) {
@@ -38,5 +52,24 @@ final class SessionAccountFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /** Signs the browser back in from its long-lived cookie when the in-memory session is gone, e.g. after a restart. */
+    private UsernamePasswordAuthenticationToken restore(HttpServletRequest request, HttpServletResponse response) {
+        var token = SignInCookie.read(request);
+        if (token == null) {
+            return null;
+        }
+        var principal = signIns.restore(token);
+        if (principal.isEmpty()) {
+            cookie.clear(response);
+            return null;
+        }
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(principal.get(), null, principal.get().getAuthorities());
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        contexts.saveContext(context, request, response);
+        return authentication;
     }
 }

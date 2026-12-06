@@ -55,9 +55,17 @@ public class AccountRepository {
     }
 
     public Optional<AccountPrincipal> findPrincipal(String username) {
+        return findPrincipal(ACCOUNTS.USERNAME.eq(username));
+    }
+
+    public Optional<AccountPrincipal> findPrincipal(UUID id) {
+        return findPrincipal(ACCOUNTS.ID.eq(id.toString()));
+    }
+
+    private Optional<AccountPrincipal> findPrincipal(Condition account) {
         return database.select(ACCOUNTS.ID, ACCOUNTS.USERNAME, ACCOUNTS.PASSWORD_HASH, ACCOUNTS.ROLE,
                         ACCOUNTS.ENABLED, ACCOUNTS.AUTH_GENERATION)
-                .from(ACCOUNTS).where(ACCOUNTS.USERNAME.eq(username))
+                .from(ACCOUNTS).where(account)
                 .fetchOptional(Records.mapping((id, name, hash, role, enabled, generation) ->
                         new AccountPrincipal(UUID.fromString(id), name, hash, AccountRole.valueOf(role), enabled == 1,
                                 generation)));

@@ -6,6 +6,8 @@ import io.meshary.exception.ForbiddenOperationException;
 import io.meshary.exception.InvalidCredentialsException;
 import io.meshary.exception.TooManyRequestsException;
 import io.meshary.exception.UnexpectedServerException;
+import io.meshary.service.PersistentSignIns;
+import io.meshary.model.AccountPrincipal;
 import io.meshary.service.AuthAccounts;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +16,7 @@ import java.util.function.Supplier;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -53,10 +56,12 @@ class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, AuthAccounts accounts,
+    SecurityFilterChain security(HttpSecurity http, AuthAccounts accounts, PersistentSignIns signIns,
+            @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookies,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
         var loginMatcher = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN);
         var attempts = new LoginAttempts(System::nanoTime);
+        var signInCookie = new SignInCookie(secureCookies, signIns.ttl());
 
         return http
                 .csrf(csrf -> csrf.csrfTokenRequestHandler(draftUploadCsrf()))
@@ -79,7 +84,11 @@ class SecurityConfiguration {
                                 failure instanceof CsrfException ? new CsrfValidationException() : new ForbiddenOperationException())))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .formLogin(login -> login.loginPage("/").loginProcessingUrl(LOGIN)
-                        .successHandler((request, response, auth) -> response.setStatus(204))
+                        .successHandler((request, response, auth) -> {
+                            signIns.revoke(SignInCookie.read(request));
+                            signInCookie.set(response, signIns.issue((AccountPrincipal) auth.getPrincipal()));
+                            response.setStatus(204);
+                        })
                         .failureHandler((request, response, failure) -> {
                             if (!(failure instanceof AuthenticationServiceException)) {
                                 // The filter above only lets validated names through, so the name cannot forge log lines.
@@ -90,8 +99,12 @@ class SecurityConfiguration {
                                     ? new UnexpectedServerException(failure) : new InvalidCredentialsException());
                         }))
                 .logout(logout -> logout.logoutUrl("/api/v1/auth/logout").deleteCookies("JSESSIONID")
+                        .addLogoutHandler((request, response, auth) -> {
+                            signIns.revoke(SignInCookie.read(request));
+                            signInCookie.clear(response);
+                        })
                         .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
-                .addFilterAfter(new SessionAccountFilter(accounts, errors), CsrfFilter.class)
+                .addFilterAfter(new SessionAccountFilter(accounts, signIns, signInCookie, errors), CsrfFilter.class)
                 .addFilterBefore((request, response, chain) -> {
                     var httpRequest = (HttpServletRequest) request;
                     var httpResponse = (HttpServletResponse) response;
