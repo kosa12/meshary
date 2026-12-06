@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, FolderUp, Paperclip, X } from 'lucide-react'
 import { uuidV7 } from '../../lib/uuidV7'
 import { titleFromFile } from './titleFromFile'
+import { MAX_PREVIEW_BYTES } from '../viewer/meshPreview'
+import { threeMfDescription } from '../viewer/threeMf'
 import { UploadList } from '../files/UploadList'
 import type { PendingFile, UploadItem } from '../files/types'
 import type { LibraryModel } from './types'
@@ -17,6 +19,9 @@ export function ModelForm({ model, busy, uploads = [], onSubmit, onCancel, onCan
   const [files, setFiles] = useState<PendingFile[]>([])
   const [title, setTitle] = useState(model?.title ?? '')
   const [titleTouched, setTitleTouched] = useState(false)
+  const [author, setAuthor] = useState(model?.author ?? '')
+  const [license, setLicense] = useState(model?.license ?? '')
+  const filled = useRef(false)
   const creating = !model
 
   function add(selection: FileList | null) {
@@ -25,6 +30,16 @@ export function ModelForm({ model, busy, uploads = [], onSubmit, onCancel, onCan
     if (creating && !titleTouched && files.length === 0 && selection.length > 0) {
       const first = selection[0]
       setTitle(titleFromFile(first.webkitRelativePath || first.name))
+    }
+    // The designer and license a 3MF names fill the empty Author and License fields, once.
+    const threeMf = creating && !filled.current ? Array.from(selection).find((file) => file.name.toLowerCase().endsWith('.3mf') && file.size <= MAX_PREVIEW_BYTES) : undefined
+    if (threeMf) {
+      void threeMf.arrayBuffer().then((data) => {
+        const found = threeMfDescription(data)
+        if (found?.designer || found?.license) filled.current = true
+        if (found?.designer) setAuthor((current) => current || found.designer!.slice(0, 120))
+        if (found?.license) setLicense((current) => current || found.license!.slice(0, 120))
+      }, () => undefined)
     }
     // Copy now: the input is reset right after this call, which empties the live FileList.
     const picked = Array.from(selection, (file) => ({ id: uuidV7(), file, path: file.webkitRelativePath || file.name }))
@@ -39,8 +54,8 @@ export function ModelForm({ model, busy, uploads = [], onSubmit, onCancel, onCan
         onChange={(event) => { setTitle(event.target.value); setTitleTouched(true) }} /></label>
       <label>Description<textarea name="description" maxLength={4000} defaultValue={model?.description ?? ''} rows={3} /></label>
       <div className="editor-row">
-        <label>Author<input name="author" maxLength={120} defaultValue={model?.author ?? ''} /></label>
-        <label>License<input name="license" maxLength={120} defaultValue={model?.license ?? ''} /></label>
+        <label>Author<input name="author" maxLength={120} value={author} onChange={(event) => setAuthor(event.target.value)} /></label>
+        <label>License<input name="license" maxLength={120} value={license} onChange={(event) => setLicense(event.target.value)} /></label>
       </div>
       <label>Source URL<input name="sourceUrl" type="url" maxLength={2048} defaultValue={model?.sourceUrl ?? ''} /></label>
       {creating && (

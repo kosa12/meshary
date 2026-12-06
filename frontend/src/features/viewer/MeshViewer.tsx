@@ -4,12 +4,12 @@ import { MeshColorContext } from '../../lib/meshColor'
 import { Canvas, useThree } from '@react-three/fiber'
 import { Camera, Focus, Maximize, RotateCcw } from 'lucide-react'
 import { OrbitControls } from '@react-three/drei'
-import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, PerspectiveCamera, SRGBColorSpace, Vector3 } from 'three'
 import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
 import { cacheMesh, cachedMesh } from './meshCache'
 
 type ViewRequest = { reset: boolean }
-type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean }
+type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: boolean; fileColors: boolean }
 /** The last mesh stays on screen while the next file loads, so the 3D canvas is kept and only the model changes. */
 type LoadState = { mesh: MeshData | null; status: string | null; error: string | null }
 type SaveThumbnail = (image: Blob) => Promise<void>
@@ -30,6 +30,30 @@ function MeshScene({ mesh, options, view, capture }: {
   }, [mesh])
 
   useEffect(() => () => geometry.dispose(), [geometry])
+  const fileColors = options.fileColors && mesh.colors !== undefined
+  // The file's colors are sRGB; parts it gives no color for use the color chosen in the viewer.
+  const colorAttribute = useMemo(() => {
+    if (!fileColors || !mesh.colors) return null
+    const fallback = new Color(options.color)
+    const linear = Array.from({ length: 256 }, (_, step) => new Color().setRGB(step / 255, step / 255, step / 255, SRGBColorSpace).r)
+    const result = new Float32Array(mesh.colors.length)
+    for (let i = 0; i < result.length; i += 3) {
+      if (mesh.colors[i] < 0) {
+        result[i] = fallback.r
+        result[i + 1] = fallback.g
+        result[i + 2] = fallback.b
+      } else {
+        result[i] = linear[Math.round(mesh.colors[i] * 255)]
+        result[i + 1] = linear[Math.round(mesh.colors[i + 1] * 255)]
+        result[i + 2] = linear[Math.round(mesh.colors[i + 2] * 255)]
+      }
+    }
+    return new BufferAttribute(result, 3)
+  }, [fileColors, mesh.colors, options.color])
+  useEffect(() => {
+    if (colorAttribute) geometry.setAttribute('color', colorAttribute)
+    else geometry.deleteAttribute('color')
+  }, [geometry, colorAttribute])
   useEffect(() => {
     capture.current = () => {
       const thumbnail = document.createElement('canvas')
@@ -76,7 +100,8 @@ function MeshScene({ mesh, options, view, capture }: {
       <directionalLight position={[3, -4, 5]} intensity={2} />
       <directionalLight position={[-3, 2, 1]} intensity={0.8} />
       <mesh geometry={geometry}>
-        <meshStandardMaterial color={options.color} wireframe={options.wireframe} side={DoubleSide} />
+        <meshStandardMaterial key={fileColors ? 'file' : 'plain'} color={fileColors ? '#ffffff' : options.color} vertexColors={fileColors}
+          wireframe={options.wireframe} side={DoubleSide} />
       </mesh>
       {options.grid && <gridHelper args={[5, 10, '#657782', '#344451']} rotation={[Math.PI / 2, 0, 0]}
         position={[0, 0, -mesh.dimensions[2] / Math.max(...mesh.dimensions)]} />}
@@ -105,7 +130,7 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
   const [webgl] = useState(canRenderMesh)
   const [view, setView] = useState<ViewRequest>({ reset: true })
   const defaultColor = useContext(MeshColorContext)
-  const [options, setOptions] = useState<DisplayOptions>({ color: defaultColor, wireframe: false, grid: true, axes: true })
+  const [options, setOptions] = useState<DisplayOptions>({ color: defaultColor, wireframe: false, grid: true, axes: true, fileColors: true })
   const [fullscreenError, setFullscreenError] = useState('')
   const [captureError, setCaptureError] = useState('')
   const [capturing, setCapturing] = useState(false)
@@ -151,6 +176,8 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
             onChange={(event) => setOptions({ ...options, grid: event.target.checked })} /> Grid</label>
           <label className="toggle"><input type="checkbox" checked={options.axes}
             onChange={(event) => setOptions({ ...options, axes: event.target.checked })} /> Axes</label>
+          {mesh.colors && <label className="toggle"><input type="checkbox" checked={options.fileColors}
+            onChange={(event) => setOptions({ ...options, fileColors: event.target.checked })} /> File colors</label>}
           <label className="swatch" title="Model color"><span className="visually-hidden">Color</span><input type="color" value={options.color}
             onChange={(event) => setOptions({ ...options, color: event.target.value })} /></label>
         </div>
@@ -282,6 +309,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
         <p role="note">This file has {mesh.triangles.toLocaleString()} triangles, so the preview is simplified to {mesh.simplifiedTo.toLocaleString()}.
           It is not 100% accurate: fine details may be missing or blocky. The dimensions and the downloaded file are the original.</p>
       )}
+      {mesh.colors && <p>Colors come from the file: its materials, or the filament colors of the slicer project. Parts the file does not color use your color, and multi-color painting is not shown.</p>}
       {format === 'stl' && <p>STL does not encode a physical unit.</p>}
       {format === 'step' && <p>STEP previews are tessellated approximations of the original CAD surfaces. Assemblies, colors and product data are not shown.</p>}
       {mesh.threeMf && <ThreeMfDetails info={mesh.threeMf} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />}

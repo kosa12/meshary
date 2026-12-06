@@ -152,6 +152,12 @@ public class AccountRepository {
                 .fetchOptional(ACCOUNTS.USERNAME);
     }
 
+    /** Replaces a stored hash with a stronger hash of the same password, only if it is still the hash that was checked. Sessions stay valid. */
+    public boolean rehash(UUID id, String currentHash, String newHash) {
+        return database.update(ACCOUNTS).set(ACCOUNTS.PASSWORD_HASH, newHash)
+                .where(ACCOUNTS.ID.eq(id.toString()).and(ACCOUNTS.PASSWORD_HASH.eq(currentHash))).execute() == 1;
+    }
+
     public boolean resetPassword(UUID id, String passwordHash) {
         return updatePassword(ACCOUNTS.ID.eq(id.toString()), passwordHash);
     }

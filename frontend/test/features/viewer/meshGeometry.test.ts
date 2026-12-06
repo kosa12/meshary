@@ -105,6 +105,30 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(small.triangles).toBe(1000)
   })
 
+  test('keeps the colors with their vertices when simplifying', () => {
+    const side = 740
+    const grid = new Float32Array(side * side * 18)
+    const colors = new Float32Array(grid.length)
+    let at = 0
+    const point = (x: number, y: number) => {
+      colors[at] = x < side / 2 ? 1 : 0
+      colors[at + 2] = x < side / 2 ? 0 : 1
+      grid[at++] = x; grid[at++] = y; grid[at++] = 0
+    }
+    for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) {
+      point(x, y); point(x + 1, y); point(x, y + 1)
+      point(x + 1, y); point(x + 1, y + 1); point(x, y + 1)
+    }
+    const mesh = normalizeMesh(grid, 'mm', undefined, colors)
+    expect(mesh.simplifiedTo).toBeDefined()
+    expect(mesh.colors!.length).toBe(mesh.positions.length)
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      // Normalized x is negative on the red half and positive on the blue half.
+      if (mesh.positions[i] < -0.1) expect(mesh.colors![i]).toBe(1)
+      if (mesh.positions[i] > 0.1) expect(mesh.colors![i + 2]).toBe(1)
+    }
+  })
+
   test('offers previews only for supported mesh and CAD extensions', () => {
     expect(meshFormat('parts/Part.STL')).toBe('stl')
     expect(meshFormat('part.obj')).toBe('obj')

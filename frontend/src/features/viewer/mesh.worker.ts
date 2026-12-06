@@ -37,12 +37,13 @@ self.onmessage = async (event: MessageEvent<MeshRequest>) => {
     if (format === 'step') {
       checkPreviewSize(data.byteLength)
       // Loaded only for STEP files, so the 7 MB WASM runtime is never fetched for other formats.
-      const [{ loadOcct }, { stepPositions }] = await Promise.all([import('./occtLoader'), import('./stepGeometry')])
-      mesh = normalizeMesh(stepPositions(await loadOcct(), data), 'mm')
+      const [{ loadOcct }, { stepMesh }] = await Promise.all([import('./occtLoader'), import('./stepGeometry')])
+      const step = stepMesh(await loadOcct(), data)
+      mesh = normalizeMesh(step.positions, 'mm', undefined, step.colors)
     } else {
       mesh = parseMesh(format, data)
     }
-    reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : [])])
+    reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.colors ? [mesh.colors.buffer] : []), ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : [])])
   } catch (failure) {
     reply({ type: 'failed', message: failure instanceof Error ? failure.message : 'The mesh could not be loaded.' })
   }

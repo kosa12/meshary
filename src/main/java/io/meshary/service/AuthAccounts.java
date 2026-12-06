@@ -9,16 +9,19 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
-public class AuthAccounts implements UserDetailsService {
+public class AuthAccounts implements UserDetailsService, UserDetailsPasswordService {
 
     private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9_.-]{2,31}", Pattern.CASE_INSENSITIVE);
     private static final int BCRYPT_MAX_BYTES = 72;
@@ -38,6 +41,21 @@ public class AuthAccounts implements UserDetailsService {
     public UserDetails loadUserByUsername(@NonNull String username) {
         return accounts.findPrincipal(normalizeUsername(username))
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found"));
+    }
+
+    /** Called by Spring Security after a successful sign-in when the stored hash is weaker than the current setting; {@code newHash} is already encoded. */
+    @Override
+    public UserDetails updatePassword(UserDetails user, String newHash) {
+        if (user instanceof AccountPrincipal principal) {
+            try {
+                accounts.rehash(principal.getId(), principal.getPassword(), newHash);
+                log.info("Password hash upgraded at sign-in: account={}", principal.getId());
+            } catch (RuntimeException failure) {
+                // The sign-in itself succeeded; the hash is upgraded at the next one.
+                log.warn("Password hash could not be upgraded: account={}", principal.getId());
+            }
+        }
+        return user;
     }
 
     /** The stored name: a session keeps the name it signed in with, which goes stale after a rename. */

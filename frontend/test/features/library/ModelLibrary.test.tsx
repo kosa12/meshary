@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { ModelLibrary } from '../../../src/features/library'
 import { FakeXhr } from '../../support/fakeXhr'
 import { empty, installFetch, json, model, page, problem } from '../../support/fakeApi'
@@ -410,6 +411,28 @@ describe('ModelLibrary', () => {
     await user.type(screen.getByLabelText('Title'), 'Mine')
     await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'ignored_name.stl'))
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Mine')
+  })
+
+  test('fills Author and License from a 3MF, without overwriting what was typed', async () => {
+    const zipped = zipSync({
+      '3D/3dmodel.model': new TextEncoder().encode('<model><metadata name="Designer">SD-3D</metadata><metadata name="License">BY-NC-SA</metadata></model>'),
+    })
+    const threeMf = () => new File([zipped], 'clip.3mf')
+    installFetch(...labels, ['GET', /\/models$/, () => page([])])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByText('Your library is empty.')
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    await user.upload(screen.getByLabelText('Choose files'), threeMf())
+    await waitFor(() => expect((screen.getByLabelText('Author') as HTMLInputElement).value).toBe('SD-3D'))
+    expect((screen.getByLabelText('License') as HTMLInputElement).value).toBe('BY-NC-SA')
+
+    await user.click(screen.getByRole('button', { name: 'Back to library' }))
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    await user.type(screen.getByLabelText('Author'), 'Me')
+    await user.upload(screen.getByLabelText('Choose files'), threeMf())
+    await waitFor(() => expect((screen.getByLabelText('License') as HTMLInputElement).value).toBe('BY-NC-SA'))
+    expect((screen.getByLabelText('Author') as HTMLInputElement).value).toBe('Me')
   })
 
   test('keeps chosen files even though the browser empties the file input right after the change', async () => {

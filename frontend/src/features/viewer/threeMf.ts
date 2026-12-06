@@ -10,6 +10,7 @@ const MAX_MODEL_PARTS = 64
 const MAX_THUMBNAIL_BYTES = 1024 * 1024
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024
 const PROJECT_SETTINGS = 'Metadata/project_settings.config'
+const MODEL_SETTINGS = 'Metadata/model_settings.config'
 const SLICE_INFO = 'Metadata/slice_info.config'
 const MAX_DEPTH = 8
 const MAX_VISITS = 200_000
@@ -25,9 +26,11 @@ const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 type Matrix = number[]
 type Tag = { name: string; attrs: Record<string, string>; closing: boolean }
 type Component = { id: string; path: string | null; matrix: Matrix }
-type ModelObject = { type: string; vertices: number[]; triangles: number[]; components: Component[] }
+// Colors are packed 0xRRGGBB, -1 for none. `colors` has one entry per triangle corner, and may stop short of `triangles`.
+type ColorGroup = { base: boolean; colors: number[] }
+type ModelObject = { type: string; vertices: number[]; triangles: number[]; components: Component[]; colors: number[]; color: number }
 type BuildItem = Component & { printable: boolean }
-type ModelPart = { unit: string; objects: Map<string, ModelObject>; items: BuildItem[]; metadata: Map<string, string> }
+type ModelPart = { unit: string; objects: Map<string, ModelObject>; items: BuildItem[]; metadata: Map<string, string>; groups: Map<string, ColorGroup> }
 
 class ThreeMfError extends Error {}
 const fail = (message: string) => new ThreeMfError(message)
@@ -97,22 +100,45 @@ function combine(first: Matrix, second: Matrix): Matrix {
   })
 }
 
-function parseModel(xml: string): ModelPart {
-  const part: ModelPart = { unit: 'millimeter', objects: new Map(), items: [], metadata: new Map() }
+function hexColor(value: string | undefined) {
+  const match = /^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$/.exec(value?.trim() ?? '')
+  return match ? parseInt(match[1], 16) : -1
+}
+
+function readMetadata(xml: string) {
+  const metadata = new Map<string, string>()
   for (const [, attributes, value] of xml.matchAll(/<(?:[\w.-]+:)?metadata\b([^>]*[^/>])?>([\s\S]*?)<\/(?:[\w.-]+:)?metadata>/g)) {
     const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attributes ?? '')
     const key = name && decodeText(name[1] ?? name[2])
-    if (key && !part.metadata.has(key)) part.metadata.set(key, decodeText(value).trim().slice(0, MAX_TEXT))
+    if (key && !metadata.has(key)) metadata.set(key, decodeText(value).trim().slice(0, MAX_TEXT))
   }
+  return metadata
+}
+
+// The standard calls it LicenseTerms; Bambu Studio and MakerWorld write License.
+const licenseOf = (metadata: Map<string, string>) => metadata.get('LicenseTerms') ?? metadata.get('License') ?? null
+
+function parseModel(xml: string): ModelPart {
+  const part: ModelPart = { unit: 'millimeter', objects: new Map(), items: [], metadata: new Map(), groups: new Map() }
+  let group: ColorGroup | null = null
+  part.metadata = readMetadata(xml)
   let current: { id: string; object: ModelObject } | null = null
   for (const { name, attrs, closing } of tags(xml)) {
     if (name === 'model' && !closing) {
       part.unit = attrs.unit ?? 'millimeter'
+    } else if (name === 'basematerials' || name === 'colorgroup') {
+      // Groups are read as they appear, so a group must come before the objects that use it (as writers do).
+      group = closing || attrs.id === undefined ? null : { base: name === 'basematerials', colors: [] }
+      if (group) part.groups.set(attrs.id, group)
     } else if (name === 'object') {
       if (closing) {
         current = null
       } else if (attrs.id !== undefined) {
-        const object: ModelObject = { type: attrs.type ?? 'model', vertices: [], triangles: [], components: [] }
+        const own = attrs.pid === undefined ? undefined : part.groups.get(attrs.pid)
+        const object: ModelObject = {
+          type: attrs.type ?? 'model', vertices: [], triangles: [], components: [], colors: [],
+          color: own?.colors[Number(attrs.pindex ?? 0)] ?? -1,
+        }
         part.objects.set(attrs.id, object)
         current = { id: attrs.id, object }
       }
@@ -120,9 +146,18 @@ function parseModel(xml: string): ModelPart {
       continue
     } else if (name === 'vertex' && current) {
       current.object.vertices.push(number(attrs.x, 'vertex'), number(attrs.y, 'vertex'), number(attrs.z, 'vertex'))
+    } else if ((name === 'base' || name === 'color') && group) {
+      group.colors.push(hexColor(attrs.displaycolor ?? attrs.color))
     } else if (name === 'triangle' && current) {
       const count = current.object.vertices.length / 3
-      current.object.triangles.push(index(attrs.v1, count), index(attrs.v2, count), index(attrs.v3, count))
+      const object = current.object
+      object.triangles.push(index(attrs.v1, count), index(attrs.v2, count), index(attrs.v3, count))
+      const used = attrs.pid === undefined ? undefined : part.groups.get(attrs.pid)
+      if (used && attrs.p1 !== undefined) {
+        const at = (key: string | undefined) => used.colors[Number(key ?? attrs.p1)] ?? -1
+        while (object.colors.length < object.triangles.length - 3) object.colors.push(-1)
+        object.colors.push(at(attrs.p1), used.base ? at(attrs.p1) : at(attrs.p2), used.base ? at(attrs.p1) : at(attrs.p3))
+      }
     } else if (name === 'component' && current && attrs.objectid !== undefined) {
       current.object.components.push({ id: attrs.objectid, path: attrs.path ?? null, matrix: matrix(attrs.transform) })
     } else if (name === 'item' && attrs.objectid !== undefined) {
@@ -230,7 +265,43 @@ function slicerInfo(settings: Uint8Array | undefined, sliceInfo: Uint8Array | un
   return found ? info : null
 }
 
-export type ThreeMf = { positions: Float32Array<ArrayBuffer>; info: ThreeMfInfo }
+// Bambu Studio and OrcaSlicer keep no colors in the model; each object or part names an extruder, and the project
+// settings list a color per filament. Painted (multi-color) triangles are not read.
+type Extruders = Map<string, { extruder: number; parts: Map<string, number> }>
+
+function extruders(settings: Uint8Array | undefined): Extruders {
+  const result: Extruders = new Map()
+  if (!settings) return result
+  try {
+    let object: { extruder: number; parts: Map<string, number> } | null = null
+    let part: string | null = null
+    for (const { name, attrs, closing } of tags(readXml(settings))) {
+      if (name === 'object' && attrs.id !== undefined && !closing) result.set(attrs.id, object = { extruder: 0, parts: new Map() })
+      else if (name === 'object') object = null
+      else if (name === 'part') part = closing ? null : attrs.id ?? null
+      else if (name === 'metadata' && !closing && object && attrs.key === 'extruder') {
+        const value = Number(attrs.value)
+        if (Number.isInteger(value) && value > 0) part === null ? (object.extruder = value) : object.parts.set(part, value)
+      }
+    }
+  } catch {
+    // Without readable settings the model simply has no colors.
+  }
+  return result
+}
+
+function filamentColors(settings: Uint8Array | undefined) {
+  if (!settings) return []
+  try {
+    const parsed: unknown = JSON.parse(decoder.decode(settings))
+    const list = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>).filament_colour : null
+    return Array.isArray(list) ? list.map((entry) => hexColor(typeof entry === 'string' ? entry : undefined)) : []
+  } catch {
+    return []
+  }
+}
+
+export type ThreeMf = { positions: Float32Array<ArrayBuffer>; colors?: Float32Array<ArrayBuffer>; info: ThreeMfInfo }
 
 export function parseThreeMf(data: ArrayBuffer): ThreeMf {
   let archive: Record<string, Uint8Array>
@@ -248,7 +319,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     let models = 0
     archive = read((name, size) => {
       if (name === thumbnailName) return size > 0 && size <= MAX_THUMBNAIL_BYTES
-      if (name === PROJECT_SETTINGS || name === SLICE_INFO) return size > 0 && size <= MAX_CONFIG_BYTES
+      if (name === PROJECT_SETTINGS || name === SLICE_INFO || name === MODEL_SETTINGS) return size > 0 && size <= MAX_CONFIG_BYTES
       if (!name.toLowerCase().endsWith('.model')) return false
       if (size > MAX_MODEL_BYTES) throw fail('A 3MF model part exceeds the 32 MiB preview limit.')
       if (++models > MAX_MODEL_PARTS && name !== rootName) throw fail('The 3MF has too many model parts to preview.')
@@ -275,21 +346,31 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
   const scale = UNIT_TO_MM[root.unit]
   if (scale === undefined) throw fail('The 3MF declares an unsupported unit.')
 
+  const perExtruder = extruders(archive[MODEL_SETTINGS])
+  const filaments = filamentColors(archive[PROJECT_SETTINGS])
+  const extruderColor = (extruder: number | undefined) => (extruder === undefined ? -1 : filaments[extruder - 1] ?? -1)
+
   // The same traversal first counts triangles, then writes them, so oversized instance trees fail before allocation.
   let triangles = 0
   let visits = 0
   let written = 0
   let objects = 0
   let output: Float32Array<ArrayBuffer> | null = null
-  function walk(file: string, id: string, transform: Matrix, depth: number, top: boolean) {
+  let colorOutput: Float32Array<ArrayBuffer> | null = null
+  let colored = false
+  function walk(file: string, id: string, transform: Matrix, depth: number, top: boolean, inherited: number) {
     if (depth > MAX_DEPTH || ++visits > MAX_VISITS) throw fail('The 3MF component tree is too deep or too large to preview.')
     const object = part(file).objects.get(id)
     if (!object) throw fail('The 3MF refers to an object that does not exist.')
     if (top && object.type !== 'model' && object.type !== 'solidmodel') return
+    const own = top ? extruderColor(perExtruder.get(id)?.extruder) : inherited
+    const color = object.color >= 0 ? object.color : own
     if (object.triangles.length > 0) {
       const count = object.triangles.length / 3
       if (triangles + count > MAX_SOURCE_TRIANGLES) throw fail(TRIANGLE_LIMIT_MESSAGE)
+      if (!output && (color >= 0 || object.colors.some((entry) => entry >= 0))) colored = true
       if (output) {
+        const colorAt = written
         for (const vertex of object.triangles) {
           const x = object.vertices[vertex * 3]
           const y = object.vertices[vertex * 3 + 1]
@@ -298,12 +379,22 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
           output[written++] = (x * transform[1] + y * transform[4] + z * transform[7] + transform[10]) * scale
           output[written++] = (x * transform[2] + y * transform[5] + z * transform[8] + transform[11]) * scale
         }
+        if (colorOutput) {
+          for (let corner = 0; corner < object.triangles.length; corner++) {
+            const packed = object.colors[corner] !== undefined && object.colors[corner] >= 0 ? object.colors[corner] : color
+            const at = colorAt + corner * 3
+            colorOutput[at] = packed < 0 ? -1 : ((packed >> 16) & 255) / 255
+            colorOutput[at + 1] = packed < 0 ? -1 : ((packed >> 8) & 255) / 255
+            colorOutput[at + 2] = packed < 0 ? -1 : (packed & 255) / 255
+          }
+        }
       }
       triangles += count
     }
     for (const component of object.components) {
       const target = component.path === null ? file : archivePath(component.path)
-      walk(target, component.id, combine(component.matrix, transform), depth + 1, false)
+      const part = top ? perExtruder.get(id)?.parts.get(component.id) : undefined
+      walk(target, component.id, combine(component.matrix, transform), depth + 1, false, part === undefined ? color : extruderColor(part))
     }
   }
 
@@ -314,13 +405,14 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     objects = 0
     for (const item of items) {
       const before = triangles
-      walk(item.path === null ? rootName : archivePath(item.path), item.id, item.matrix, 0, true)
+      walk(item.path === null ? rootName : archivePath(item.path), item.id, item.matrix, 0, true, -1)
       if (triangles > before) objects++
     }
   }
   traverse()
   if (triangles === 0) throw fail('The 3MF contains no printable triangle mesh to preview.')
   output = new Float32Array(triangles * 9)
+  if (colored) colorOutput = new Float32Array(triangles * 9).fill(-1)
   written = 0
   traverse()
 
@@ -328,14 +420,30 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
   const embedded = thumbnailName ? archive[thumbnailName] : undefined
   return {
     positions: output,
+    colors: colorOutput ?? undefined,
     info: {
       application: root.metadata.get('Application') ?? null,
       title: root.metadata.get('Title') ?? null,
       designer: root.metadata.get('Designer') ?? null,
-      license: root.metadata.get('LicenseTerms') ?? null,
+      license: licenseOf(root.metadata),
       objects,
       slicer: slicerInfo(archive[PROJECT_SETTINGS], archive[SLICE_INFO]),
       thumbnail: embedded && isPng(embedded) ? new Uint8Array(embedded) : null,
     },
+  }
+}
+
+/** Just the designer and license of a 3MF, without reading its geometry; null when the file cannot be read. */
+export function threeMfDescription(data: ArrayBuffer): { designer: string | null; license: string | null } | null {
+  try {
+    const read = reader(data)
+    const first = read((name, size) => name === '_rels/.rels' && size <= MAX_MODEL_BYTES)
+    const rootName = (first['_rels/.rels'] ? relationships(readXml(first['_rels/.rels'])) : new Map<string, string>()).get('3dmodel') ?? DEFAULT_ROOT
+    const root = read((name, size) => name === rootName && size <= MAX_MODEL_BYTES)[rootName]
+    if (!root) return null
+    const metadata = readMetadata(readXml(root))
+    return { designer: metadata.get('Designer') || null, license: licenseOf(metadata) || null }
+  } catch {
+    return null
   }
 }

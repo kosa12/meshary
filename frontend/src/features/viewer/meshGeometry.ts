@@ -128,10 +128,10 @@ export function parseMesh(format: ParsedFormat, data: ArrayBuffer): MeshData {
   checkPreviewSize(data.byteLength)
   const threeMf = format === '3mf' ? parseThreeMf(data) : undefined
   const original = threeMf?.positions ?? (format === 'stl' ? stlPositions(data) : objPositions(data))
-  return normalizeMesh(original, threeMf ? 'mm' : null, threeMf?.info)
+  return normalizeMesh(original, threeMf ? 'mm' : null, threeMf?.info, threeMf?.colors)
 }
 
-export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'], threeMf?: ThreeMfInfo): MeshData {
+export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'], threeMf?: ThreeMfInfo, colors?: Float32Array<ArrayBuffer>): MeshData {
   if (original.length === 0 || original.length % 9 !== 0) throw new Error('This file has no complete triangle mesh.')
   const triangles = original.length / 9
   checkTriangleLimit(triangles)
@@ -155,10 +155,11 @@ export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'
     positions[i] = (2 * (original[i] - min[axis]) - dimensions[axis]) / scale
   }
   if (!hasSurface(positions)) throw new Error('The mesh contains no triangles with a surface.')
-  const shown = triangles > MAX_TRIANGLES ? simplifyMesh(positions, SIMPLIFIED_TRIANGLES) : positions
+  const simplified = triangles > MAX_TRIANGLES ? simplifyMesh(positions, SIMPLIFIED_TRIANGLES, colors) : { positions, colors }
+  const shown = simplified.positions
   if (shown.length === 0) throw new Error('The mesh is too fine to simplify for a preview.')
   return {
-    positions: shown, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
+    positions: shown, colors: simplified.colors, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
     simplifiedTo: shown === positions ? undefined : shown.length / 9, unit, threeMf,
   }
 }

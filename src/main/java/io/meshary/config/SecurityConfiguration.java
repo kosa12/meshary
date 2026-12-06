@@ -57,7 +57,8 @@ class SecurityConfiguration {
 
     @Bean
     PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // Cost 12 (about 4 times the work of the library default of 10). Older hashes are upgraded when their owner signs in.
+        return new BCryptPasswordEncoder(12);
     }
 
     @Bean

@@ -28,6 +28,8 @@ export type ThreeMfInfo = {
 }
 export type MeshData = {
   positions: Float32Array<ArrayBuffer>
+  /** The file's own colors: sRGB 0–1, three per vertex like positions; -1 where the file gives no color. */
+  colors?: Float32Array<ArrayBuffer>
   dimensions: [number, number, number]
   radius: number
   /** The triangles in the file. */

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { parseMesh } from '../../../src/features/viewer/meshGeometry'
+import { threeMfDescription } from '../../../src/features/viewer/threeMf'
 import { MAX_SOURCE_TRIANGLES } from '../../../src/features/viewer/meshPreview'
 
 const text = (value: string) => new TextEncoder().encode(value)
@@ -30,6 +31,46 @@ const simple = (body = `<resources><object id="1" type="model">${cube}</object><
   attributes?: string, head?: string) => archive({ '_rels/.rels': rels(), '3D/3dmodel.model': model(body, attributes, head) })
 
 describe('3MF previews', () => {
+  test('reads colors from base materials, color groups and slicer filament colors', () => {
+    const triangles = (extra: string) => `<triangles><triangle v1="0" v2="1" v3="2" ${extra}/><triangle v1="0" v2="2" v3="3"/></triangles>`
+    const object = (attributes: string, extra: string) =>
+      `<object id="1" type="model" ${attributes}><mesh>${vertices([[0, 0, 0], [10, 0, 0], [10, 20, 0], [0, 20, 5]])}${triangles(extra)}</mesh></object>`
+    const build = '<build><item objectid="1"/></build>'
+
+    const materials = '<basematerials id="5"><base name="red" displaycolor="#FF0000"/><base name="blue" displaycolor="#0000FFCC"/></basematerials>'
+    const base = parseMesh('3mf', simple(`<resources>${materials}${object('pid="5" pindex="1"', 'pid="5" p1="0"')}</resources>${build}`))
+    expect(Array.from(base.colors!.slice(0, 3))).toEqual([1, 0, 0])
+    expect(Array.from(base.colors!.slice(9, 12))).toEqual([0, 0, 1])
+
+    const group = '<m:colorgroup id="7"><m:color color="#FF0000"/><m:color color="#00FF00"/><m:color color="#0000FF"/></m:colorgroup>'
+    const vertexColors = parseMesh('3mf', simple(`<resources>${group}${object('', 'pid="7" p1="0" p2="1" p3="2"')}</resources>${build}`))
+    expect(Array.from(vertexColors.colors!.slice(0, 9))).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1])
+    expect(Array.from(vertexColors.colors!.slice(9, 12))).toEqual([-1, -1, -1])
+
+    const slicer = archive({
+      '_rels/.rels': rels(),
+      '3D/3dmodel.model': model(`<resources>${object('', '')}</resources>${build}`),
+      'Metadata/project_settings.config': JSON.stringify({ filament_colour: ['#00FF00', '#FF0000'] }),
+      'Metadata/model_settings.config': '<config><object id="1"><metadata key="extruder" value="2"/></object></config>',
+    })
+    expect(Array.from(parseMesh('3mf', slicer).colors!.slice(0, 3))).toEqual([1, 0, 0])
+  })
+
+  test('reads the designer and license, including the License name Bambu Studio and MakerWorld use', () => {
+    const named = (head: string) => threeMfDescription(simple(undefined, undefined, head))
+    expect(named('<metadata name="Designer">Ada</metadata><metadata name="LicenseTerms">CC-BY</metadata>')).toEqual({ designer: 'Ada', license: 'CC-BY' })
+    expect(named('<metadata name="Designer">SD-3D</metadata><metadata name="License">Standard Digital File License</metadata>'))
+      .toEqual({ designer: 'SD-3D', license: 'Standard Digital File License' })
+    expect(named('<metadata name="License">A</metadata><metadata name="LicenseTerms">B</metadata>')?.license).toBe('B')
+    expect(named('')).toEqual({ designer: null, license: null })
+    expect(parseMesh('3mf', simple(undefined, undefined, '<metadata name="License">BY-NC-SA</metadata>')).threeMf?.license).toBe('BY-NC-SA')
+    expect(threeMfDescription(new TextEncoder().encode('not a zip').buffer as ArrayBuffer)).toBeNull()
+  })
+
+  test('has no colors when the file defines none', () => {
+    expect(parseMesh('3mf', simple()).colors).toBeUndefined()
+  })
+
   test('reads geometry, millimeter dimensions and descriptive metadata', () => {
     const mesh = parseMesh('3mf', simple(undefined, undefined,
       '<metadata name="Title">Bracket &amp; clip</metadata><metadata name="Designer">Ada</metadata>' +
