@@ -41,12 +41,14 @@ services:
     volumes:
       - meshary-data:/data     # database and thumbnails
       - meshary-files:/files   # your uploaded model files
+      - meshary-backups:/backups   # where backups are written (see Backups)
     restart: unless-stopped
     stop_grace_period: 30s
 
 volumes:
   meshary-data:
   meshary-files:
+  meshary-backups:
 ```
 
 Then start it. Docker downloads the image the first time:
@@ -66,16 +68,34 @@ Open <http://localhost:8686>. The first screen creates the administrator account
 To update, run `docker compose pull && docker compose up -d`. Your data stays in the volumes. To stay on a known version, replace
 `latest` with a version tag.
 
-The two volumes hold:
+The volumes hold:
 
 | Volume | Container path | What is in it |
 |---|---|---|
 | `meshary-data` | `/data` | the database, thumbnails and an instance lock |
 | `meshary-files` | `/files` | your uploaded model files |
+| `meshary-backups` | `/backups` | backups, once you choose this folder in Settings |
 
 To keep the model files on another disk, replace the second volume with a folder on that disk, for example
 `/mnt/big-disk/models:/files`. The folder must already exist and be writable by user id **10001** (the user Meshary runs as):
 `sudo chown 10001:10001 /mnt/big-disk/models`.
+
+### Backups
+
+An administrator sets the backup folder in **Settings → Backups** (for the example above, `/backups`) and clicks **Back up now**.
+Meshary creates the folder if it is missing and keeps its backups in a `meshary` folder inside it, so `/backups` becomes
+`/backups/meshary` and nothing else in your folder is touched. Each backup is a folder named `meshary-backup-<date>-<time>` with a consistent copy of the database, every file the library uses, the
+thumbnails and a `manifest.json`. A backup is built under a temporary name and renamed when it is complete, so an unfinished one is
+never listed. Files that did not change since the previous backup are hard-linked, so extra backups on the same disk take little
+extra space; delete an old backup folder whenever you like.
+
+A backup on the same disk as your data does not protect you from that disk failing. Replace the `meshary-backups` volume with a folder
+on another disk, for example `/mnt/backup-disk/meshary:/backups`, which must exist and be writable by user id **10001**.
+
+Restoring is manual for now. Stop Meshary, then into an empty data volume copy the backup's `database/` and `thumbnails/` folders, and
+into an empty files volume copy the contents of the backup's `files/` folder. Make sure the copies belong to user id **10001**, then start
+Meshary. Always restore into empty volumes, never over a library in use.
+Built-in scheduled backups and a guided restore are on the roadmap.
 
 ### Behind a proxy, a tunnel or Tailscale
 
@@ -129,7 +149,7 @@ hour ago.
 
 Planned, in no fixed order:
 
-- **Backup and restore:** built-in, consistent backups of the database and files, with a verified restore.
+- **Backups, next steps:** scheduled backups that keep the last few, and a verified, guided restore.
 - **ARM64 image:** a build for Raspberry Pi and Apple-silicon machines, next to the AMD64 one.
 - **Resource measurements:** memory use under heavy uploads and previews, to confirm the 512 MiB budget.
 - **Your devices:** a list of the places you are signed in, with the option to sign one out.

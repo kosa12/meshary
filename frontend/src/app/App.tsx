@@ -1,13 +1,13 @@
 import { Toast } from '../components/Toast'
 import { useState } from 'react'
 import { DEFAULT_MESH_COLOR, MeshColorContext } from '../lib/meshColor'
-import { Boxes, HardDrive, Info, LogOut, Palette, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, DatabaseBackup, HardDrive, Info, LogOut, Palette, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { AccountSettings } from '../features/accounts'
 import { Logo } from '../components/Logo'
 import { UploadSettings } from '../features/admin/UploadSettings'
 import { Appearance } from '../features/appearance/Appearance'
 import { About } from '../features/about/About'
-import { AdminOverview } from '../features/admin'
+import { AdminOverview, Backups } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
 import { ModelLibrary } from '../features/library'
 
@@ -28,6 +28,7 @@ export function AuthApp() {
       { id: 'settings-appearance', label: 'Appearance', Icon: Palette },
       { id: 'settings-uploads', label: 'Uploads', Icon: SlidersHorizontal },
       { id: 'settings-storage', label: 'Storage', Icon: HardDrive },
+      { id: 'settings-backups', label: 'Backups', Icon: DatabaseBackup },
       { id: 'settings-about', label: 'About', Icon: Info },
     ]
     // Panels stay mounted (hidden) so the library keeps its page, filters and open panels while you visit settings.
@@ -74,6 +75,7 @@ export function AuthApp() {
               <Appearance user={user} refreshSession={refresh} />
               {user.role === 'ADMIN' && <UploadSettings refreshSession={refresh} />}
               {user.role === 'ADMIN' && <AdminOverview refreshSession={refresh} />}
+              {user.role === 'ADMIN' && <Backups refreshSession={refresh} />}
               <About />
             </div>
           </div>

@@ -18,9 +18,13 @@ services:
       # Uploaded model files. Point this at another disk with a bind mount, for example `/mnt/big-disk/models:/files`;
       # the folder must exist and be writable by user id 10001.
       - meshary-files:/files
+      # Where backups are written: choose /backups in Settings → Backups and they go in /backups/meshary. Use a bind mount on another disk,
+      # for example `/mnt/backup-disk/meshary:/backups`; a named volume is on the same disk as the data.
+      - meshary-backups:/backups
     restart: unless-stopped
     stop_grace_period: 30s
 
 volumes:
   meshary-data:
   meshary-files:
+  meshary-backups:

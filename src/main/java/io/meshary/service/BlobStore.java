@@ -116,6 +116,14 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         return real;
     }
 
+    /** The stored file of an owner's blob (it may not exist); the owner and hash come from the database. */
+    public Path locate(String owner, String sha256) {
+        if (!STORAGE_HASH.matcher(sha256).matches()) {
+            throw new IllegalStateException("Stored blob hash is invalid");
+        }
+        return ownerDirectory(owner).resolve(sha256);
+    }
+
     /** Where model files are stored. */
     public Path filesDirectory() {
         return modelsDirectory;

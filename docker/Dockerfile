@@ -20,8 +20,8 @@ RUN mvn -B -Pnative -DskipTests package native:compile
 # Runtime stage: the executable needs only glibc and zlib. Runs as a non-root user.
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 --user-group --no-create-home meshary \
-    && mkdir /data /files \
-    && chown meshary:meshary /data /files
+    && mkdir /data /files /backups \
+    && chown meshary:meshary /data /files /backups
 COPY --from=build --chown=meshary:meshary /build/target/Meshary /app/meshary
 # The license of Meshary and of the components inside the executable.
 COPY LICENSE /licenses/LICENSE
