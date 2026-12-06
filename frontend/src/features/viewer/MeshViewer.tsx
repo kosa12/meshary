@@ -98,7 +98,7 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
 }) {
   const [webgl] = useState(canRenderMesh)
   const [view, setView] = useState<ViewRequest>({ reset: true })
-  const [options, setOptions] = useState<DisplayOptions>({ color: '#67aab7', wireframe: false, grid: true, axes: true })
+  const [options, setOptions] = useState<DisplayOptions>({ color: '#fbfcfb', wireframe: false, grid: true, axes: true })
   const [fullscreenError, setFullscreenError] = useState('')
   const [captureError, setCaptureError] = useState('')
   const [capturing, setCapturing] = useState(false)

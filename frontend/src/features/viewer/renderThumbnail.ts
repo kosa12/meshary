@@ -30,7 +30,7 @@ export async function renderThumbnail(mesh: MeshData): Promise<Blob> {
     throw new Error('WebGL 2 is unavailable, so no thumbnail was drawn.')
   }
   const geometry = new BufferGeometry()
-  const material = new MeshStandardMaterial({ color: '#67aab7', side: DoubleSide })
+  const material = new MeshStandardMaterial({ color: '#fbfcfb', side: DoubleSide })
   try {
     renderer.setSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, false)
     renderer.setClearColor('#182630')
