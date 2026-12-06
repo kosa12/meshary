@@ -115,6 +115,31 @@ describe('AccountSettings', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('That username is already in use.')
   })
 
+  test('shows storage use and saves a quota in GiB from the edit drawer', async () => {
+    const GIB = 1024 ** 3
+    const withUsage = [{ ...admin, enabled: true, usedBytes: 1536, quotaBytes: null },
+      { id: 'a2', username: 'member', role: 'USER', enabled: true, usedBytes: GIB, quotaBytes: 2 * GIB }]
+    const calls = installFetch(
+      ['GET', /\/admin\/accounts$/, () => withUsage],
+      ['GET', /\/me\/storage$/, () => ({ usedBytes: 1536, quotaBytes: null })],
+      ['POST', /\/admin\/accounts\/a2\/quota$/, () => empty()],
+    )
+    const user = userEvent.setup()
+    render(<AccountSettings user={admin} refreshSession={noRefresh} />)
+    expect(await screen.findByText('1 GiB of 2 GiB')).toBeTruthy()
+    expect(screen.getAllByText('1.5 KiB used').length).toBe(2)
+
+    await user.click(screen.getByRole('button', { name: 'Edit member' }))
+    const drawer = within(document.querySelector('dialog')!)
+    const field = drawer.getByLabelText('Storage quota (GiB)') as HTMLInputElement
+    expect(field.value).toBe('2')
+    await user.clear(field)
+    await user.type(field, '0.5')
+    await user.click(drawer.getByRole('button', { name: 'Save quota' }))
+    expect(await screen.findByText('Storage quota saved.')).toBeTruthy()
+    expect(calls.find((call) => call.path.endsWith('/a2/quota'))!.body).toBe(`quotaBytes=${GIB / 2}`)
+  })
+
   test('refuses to send a password change or a new account when the two passwords differ', async () => {
     const calls = installFetch(['GET', /\/admin\/accounts$/, () => accounts])
     const user = userEvent.setup()

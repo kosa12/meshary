@@ -4,8 +4,13 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronRight, KeyRound, Pencil, UserPlus } from 'lucide-react'
 import { api, requireSuccess, write } from '../../api/client'
 import type { CurrentUser } from '../auth/types'
+import { formatBytes } from '../admin/formatBytes'
 
-type Account = CurrentUser & { enabled: boolean }
+type Account = CurrentUser & { enabled: boolean; usedBytes?: number; quotaBytes?: number | null }
+type Storage = { usedBytes: number; quotaBytes: number | null }
+const GIB = 1024 ** 3
+const usage = (used: number, quota: number | null | undefined) =>
+  quota == null ? `${formatBytes(used)} used` : `${formatBytes(used)} of ${formatBytes(quota)}`
 type Props = { user: CurrentUser; refreshSession: () => Promise<void> }
 
 export function AccountSettings({ user, refreshSession }: Props) {
@@ -13,6 +18,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
   const [loadError, setLoadError] = useState('')
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [storage, setStorage] = useState<Storage | null>(null)
   const [panel, setPanel] = useState<'password' | 'create' | Account | null>(null)
   const admin = user.role === 'ADMIN'
 
@@ -29,8 +35,11 @@ export function AccountSettings({ user, refreshSession }: Props) {
   }
 
   useEffect(() => { if (admin) void loadAccounts() }, [admin])
+  useEffect(() => {
+    fetch(`${api}/me/storage`).then((response) => response.ok ? response.json() as Promise<Storage> : null).then(setStorage, () => setStorage(null))
+  }, [accounts])
 
-  function submit(path: string, success: string, passwordField: string) {
+  function submit(path: string, success: string, passwordField: string, transform?: (fields: FormData) => void) {
     return async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault()
       setBusy(true)
@@ -44,6 +53,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
           setFeedback({ message: 'The two passwords do not match.', error: true })
           return
         }
+        transform?.(fields)
         const response = await write('POST', path, fields)
         if (response.status === 401 && path !== '/me/password') {
           await refreshSession()
@@ -75,6 +85,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
         </header>
         <div className="settings-panel">
           <p className="settings-row settings-role"><span>Role</span><strong>{admin ? 'Administrator' : 'User'}</strong></p>
+          {storage && <p className="settings-row"><span>Storage</span><strong>{usage(storage.usedBytes, storage.quotaBytes)}</strong></p>}
           <button type="button" className="settings-action" onClick={() => setPanel('password')}>
             <KeyRound size={16} aria-hidden="true" />Change password<ChevronRight size={16} aria-hidden="true" className="chevron" />
           </button>
@@ -97,6 +108,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
                 <span className="avatar" aria-hidden="true">{account.username.charAt(0).toUpperCase()}</span>
                 <div className="account-head">
                   <h3>{account.username}{account.id === user.id ? ' (you)' : ''}</h3>
+                  {account.usedBytes !== undefined && <small>{usage(account.usedBytes, account.quotaBytes)}</small>}
                   <p className="account-badges">
                     <span className="badge">{account.role === 'ADMIN' ? 'Administrator' : 'User'}</span>
                     <span className={account.enabled ? 'badge' : 'badge off'}>{account.enabled ? 'Enabled' : 'Disabled'}</span>
@@ -145,6 +157,17 @@ export function AccountSettings({ user, refreshSession }: Props) {
           <form onSubmit={submit(`/admin/accounts/${panel.id}/username`, 'Username changed.', 'username')}>
             <label>Username<input name="username" defaultValue={panel.username} autoCapitalize="none" autoComplete="off" maxLength={32} required /></label>
             <button disabled={busy}>Save username</button>
+          </form>
+          <hr />
+          <form onSubmit={submit(`/admin/accounts/${panel.id}/quota`, 'Storage quota saved.', 'quotaBytes', (fields) => {
+            const gib = String(fields.get('quota') ?? '').trim()
+            fields.delete('quota')
+            fields.set('quotaBytes', gib === '' ? '' : String(Math.round(Number(gib) * GIB)))
+          })}>
+            <label>Storage quota (GiB)<input name="quota" type="number" min="0" step="any" placeholder="No limit"
+              defaultValue={panel.quotaBytes == null ? '' : panel.quotaBytes / GIB} /></label>
+            <p className="settings-hint">{usage(panel.usedBytes ?? 0, panel.quotaBytes)}. Leave empty for no limit. Lowering the quota never removes files; it only blocks new uploads.</p>
+            <button disabled={busy}>Save quota</button>
           </form>
           <hr />
           {panel.id === user.id ? (

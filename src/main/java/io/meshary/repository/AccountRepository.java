@@ -10,14 +10,21 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Records;
 import org.springframework.stereotype.Repository;
 
 import static io.meshary.database.generated.Tables.ACCOUNTS;
+import static io.meshary.database.generated.Tables.BLOBS;
+import static io.meshary.database.generated.Tables.REVISION_FILES;
+import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.sum;
 import static org.jooq.impl.DSL.val;
 
 @Repository
@@ -61,10 +68,35 @@ public class AccountRepository {
     }
 
     public List<AccountSummary> list() {
-        return database.select(ACCOUNTS.ID, ACCOUNTS.USERNAME, ACCOUNTS.ROLE, ACCOUNTS.ENABLED)
+        return database.select(ACCOUNTS.ID, ACCOUNTS.USERNAME, ACCOUNTS.ROLE, ACCOUNTS.ENABLED, usedBytes(ACCOUNTS.ID), ACCOUNTS.QUOTA_BYTES)
                 .from(ACCOUNTS).orderBy(ACCOUNTS.USERNAME)
-                .fetch(Records.mapping((id, username, role, enabled) ->
-                        new AccountSummary(UUID.fromString(id), username, AccountRole.valueOf(role), enabled == 1)));
+                .fetch(Records.mapping((id, username, role, enabled, used, quota) ->
+                        new AccountSummary(UUID.fromString(id), username, AccountRole.valueOf(role), enabled == 1, used, quota)));
+    }
+
+    /** Bytes of the distinct stored files that the owner's drafts and revisions refer to. */
+    public long usedBytes(UUID owner) {
+        return database.select(usedBytes(val(owner.toString()))).fetchSingle().value1();
+    }
+
+    public Optional<Long> findQuota(UUID owner) {
+        return database.select(ACCOUNTS.QUOTA_BYTES).from(ACCOUNTS).where(ACCOUNTS.ID.eq(owner.toString()))
+                .fetchOptional().map(record -> record.value1());
+    }
+
+    public boolean isReferenced(UUID owner, UUID blob) {
+        return database.fetchExists(selectOne().from(REVISION_FILES)
+                .where(REVISION_FILES.OWNER_ID.eq(owner.toString()).and(REVISION_FILES.BLOB_ID.eq(blob.toString()))));
+    }
+
+    public boolean setQuota(UUID id, Long quotaBytes) {
+        return database.update(ACCOUNTS).set(ACCOUNTS.QUOTA_BYTES, quotaBytes).where(ACCOUNTS.ID.eq(id.toString())).execute() == 1;
+    }
+
+    private static Field<Long> usedBytes(Field<String> owner) {
+        return coalesce(field(select(sum(BLOBS.SIZE_BYTES).cast(Long.class)).from(BLOBS)
+                .where(BLOBS.OWNER_ID.eq(owner).and(BLOBS.ID.in(
+                        select(REVISION_FILES.BLOB_ID).from(REVISION_FILES).where(REVISION_FILES.OWNER_ID.eq(owner)))))), 0L);
     }
 
     public boolean updateEnabled(UUID accountId, boolean enabled) {

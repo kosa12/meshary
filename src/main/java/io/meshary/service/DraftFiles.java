@@ -2,11 +2,14 @@ package io.meshary.service;
 
 import io.meshary.exception.DraftFileNotFoundException;
 import io.meshary.exception.DraftNotFoundException;
+import io.meshary.exception.QuotaExceededException;
 import io.meshary.exception.RevisionNotFoundException;
 import io.meshary.model.DraftFile;
 import io.meshary.model.FileMetadata;
 import io.meshary.model.FileMetadataReport;
+import io.meshary.model.StoredBlob;
 import io.meshary.model.UploadPath;
+import io.meshary.repository.AccountRepository;
 import io.meshary.repository.DraftFileRepository;
 import io.meshary.repository.FileMetadataRepository;
 import java.io.InputStream;
@@ -27,6 +30,7 @@ public class DraftFiles {
     private final BlobStore blobs;
     private final FileMetadataRepository metadata;
     private final UploadPolicy policy;
+    private final AccountRepository accounts;
 
     public List<DraftFile> list(UUID owner, UUID model, UUID draft) {
         requireDraft(owner, model, draft);
@@ -72,11 +76,23 @@ public class DraftFiles {
     public DraftFile attach(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, InputStream input) {
         requireDraft(owner, model, draft);
         var blob = blobs.store(owner, input, policy.maxFileBytes());
+        requireQuota(owner, blob);
         var file = files.attachReadyBlob(owner, model, draft, id, path, blob.id());
         // The path was validated to contain no control characters, so it is safe to log.
         log.info("File uploaded: model={} file={} path={} kind={} bytes={} owner={}", model, file.id(), file.path(), file.kind(),
                 file.sizeBytes(), owner);
         return file;
+    }
+
+    /** A file the account already stores costs nothing. Two simultaneous uploads can overshoot by one file each. */
+    private void requireQuota(UUID owner, StoredBlob blob) {
+        var quota = accounts.findQuota(owner).orElse(null);
+        if (quota != null && !accounts.isReferenced(owner, blob.id())) {
+            var used = accounts.usedBytes(owner);
+            if (used + blob.sizeBytes() > quota) {
+                throw new QuotaExceededException(used, quota);
+            }
+        }
     }
 
     public void remove(UUID owner, UUID model, UUID draft, UUID id) {

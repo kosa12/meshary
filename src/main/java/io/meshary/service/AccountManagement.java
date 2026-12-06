@@ -13,11 +13,13 @@ import io.meshary.model.Ids;
 import io.meshary.model.AccountPrincipal;
 import io.meshary.model.AccountRole;
 import io.meshary.model.AccountSummary;
+import io.meshary.model.StorageUsage;
 import io.meshary.repository.AccountRepository;
 import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -50,7 +52,7 @@ public class AccountManagement {
             throw new UsernameTakenException();
         }
         log.info("Account created: account={} role={}", id, role);
-        return new AccountSummary(id, name, role, true);
+        return new AccountSummary(id, name, role, true, 0, null);
     }
 
     public void setEnabled(AccountPrincipal actor, UUID accountId, boolean enabled) {
@@ -65,6 +67,22 @@ public class AccountManagement {
             return;
         }
         log.info("Account {}: account={} actor={}", enabled ? "enabled" : "disabled", accountId, actor.getId());
+    }
+
+    /** A null quota removes the limit. Usage above a new quota is kept; only new uploads are refused. */
+    public void setQuota(AccountPrincipal actor, UUID accountId, @Nullable Long quotaBytes) {
+        if (quotaBytes != null && quotaBytes < 0) {
+            throw new InvalidAccountDetailsException();
+        }
+        if (!accounts.setQuota(accountId, quotaBytes)) {
+            throw new AccountNotFoundException();
+        }
+        log.info("Account quota changed: account={} quotaBytes={} actor={}", accountId, quotaBytes == null ? "none" : quotaBytes,
+                actor.getId());
+    }
+
+    public StorageUsage storage(UUID accountId) {
+        return new StorageUsage(accounts.usedBytes(accountId), accounts.findQuota(accountId).orElse(null));
     }
 
     public void rename(AccountPrincipal actor, UUID accountId, String username) {

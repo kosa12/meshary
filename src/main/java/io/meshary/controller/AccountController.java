@@ -3,6 +3,7 @@ package io.meshary.controller;
 import io.meshary.model.AccountPrincipal;
 import io.meshary.model.AccountRole;
 import io.meshary.model.AccountSummary;
+import io.meshary.model.StorageUsage;
 import io.meshary.service.AccountManagement;
 import java.util.List;
 import java.util.UUID;
@@ -47,6 +48,30 @@ class AccountController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void rename(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id, @RequestParam String username) {
         accounts.rename(actor, id, username);
+    }
+
+    /** An empty quota removes the limit. */
+    @PostMapping(path = "/admin/accounts/{id}/quota", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setQuota(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable UUID id,
+            @RequestParam(required = false) String quotaBytes) {
+        accounts.setQuota(actor, id, parseQuota(quotaBytes));
+    }
+
+    @GetMapping("/me/storage")
+    StorageUsage storage(@AuthenticationPrincipal AccountPrincipal principal) {
+        return accounts.storage(principal.getId());
+    }
+
+    private static Long parseQuota(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException invalid) {
+            return -1L;
+        }
     }
 
     @PostMapping(path = "/admin/accounts/{id}/password", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)

@@ -29,7 +29,7 @@ class MesharyApplicationTest extends HttpIntegrationTest {
     @Test
     void migratesTheRuntimeDatabaseAndQueriesItWithGeneratedJooqCode() {
         assertThat(dataDir.resolve("database/meshary.db")).isRegularFile();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
         assertThat(database.select(PRINTORY_DATABASE_PROBE.MARKER).from(PRINTORY_DATABASE_PROBE)
                 .fetchSingle().value1()).isEqualTo("printory");
     }
