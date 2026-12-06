@@ -2,6 +2,7 @@ import { Toast } from '../components/Toast'
 import { useState } from 'react'
 import { Boxes, HardDrive, LogOut, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { AccountSettings } from '../features/accounts'
+import { Logo } from '../components/Logo'
 import { UploadSettings } from '../features/admin/UploadSettings'
 import { AdminOverview } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
@@ -28,7 +29,7 @@ export function AuthApp() {
     return (
       <div className="shell">
         <aside className="sidebar">
-          <h1 className="wordmark">Meshary</h1>
+          <h1 className="wordmark"><Logo />Meshary</h1>
           <nav aria-label="Main">
             {items.map(({ id, label, Icon }) => (
               <button key={id} type="button" className="nav-item" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
@@ -75,7 +76,7 @@ export function AuthApp() {
   }
   return (
     <main className="auth">
-      <h1 className="wordmark">Meshary</h1>
+      <h1 className="wordmark"><Logo />Meshary</h1>
       <p className="tagline">A self-hosted library for your 3D-printable models.</p>
       {screen === 'loading' && <p role="status">Checking your session…</p>}
       {screen === 'offline' && <p role="alert">Meshary is unavailable. <button onClick={refresh}>Retry</button></p>}

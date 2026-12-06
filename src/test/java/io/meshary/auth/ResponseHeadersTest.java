@@ -28,6 +28,10 @@ class ResponseHeadersTest extends HttpIntegrationTest {
                 assertThat(headers.firstValue("Referrer-Policy")).contains("no-referrer");
                 assertThat(headers.firstValue("Permissions-Policy").orElseThrow()).contains("camera=()");
             }
+            // The browser asks for the icons before anyone has signed in.
+            for (var icon : new String[] {"/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png"}) {
+                assertThat(get(client, icon).statusCode()).as(icon).isEqualTo(200);
+            }
             // The session starts with the CSRF token request; a Secure cookie is never sent back over plain HTTP,
             // which is why the flag is opt-in.
             assertThat(get(client, "/api/v1/auth/csrf").headers().allValues("Set-Cookie")).anySatisfy(cookie ->

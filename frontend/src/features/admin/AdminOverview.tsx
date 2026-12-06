@@ -1,6 +1,7 @@
-import { RefreshCw } from 'lucide-react'
+import { Eraser, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, requireSuccess } from '../../api/client'
+import { api, requireSuccess, write } from '../../api/client'
+import { Toast } from '../../components/Toast'
 import { formatBytes } from './formatBytes'
 
 type Overview = {
@@ -21,6 +22,8 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
   const [overview, setOverview] = useState<Overview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [cleaning, setCleaning] = useState(false)
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null)
 
   async function load(signal?: AbortSignal) {
     setLoading(true)
@@ -40,6 +43,25 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
     }
   }
 
+  async function cleanUp() {
+    setCleaning(true)
+    try {
+      const response = await write('POST', '/admin/storage/cleanup')
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      const { files, bytes, failures } = await response.json() as { files: number; bytes: number; failures: number }
+      setFeedback({
+        message: files === 0 && failures === 0 ? 'Nothing to clean up.' : `Removed ${files.toLocaleString()} unused ${files === 1 ? 'file' : 'files'}, freeing ${formatBytes(bytes)}.${failures > 0 ? ` ${failures} could not be removed; see the server log.` : ''}`,
+        error: failures > 0,
+      })
+      await load()
+    } catch (failure) {
+      setFeedback({ message: failure instanceof Error ? failure.message : 'The cleanup failed.', error: true })
+    } finally {
+      setCleaning(false)
+    }
+  }
+
   useEffect(() => {
     const request = new AbortController()
     void load(request.signal)
@@ -52,9 +74,12 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
       <header className="settings-section-head">
         <div>
           <h2 id="admin-overview-title">Storage overview</h2>
-          <p>How much this Meshary stores, and the space left on its disk.</p>
+          <p>How much this Meshary stores, and the space left on its disk. Cleaning up removes stored files that no model uses any more and were last used over an hour ago; it also runs daily.</p>
         </div>
-        <button type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" />{error ? 'Retry' : 'Refresh overview'}</button>
+        <div className="toolbar">
+          <button type="button" disabled={cleaning} onClick={() => void cleanUp()}><Eraser size={16} aria-hidden="true" />Clean up unused files</button>
+          <button type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" />{error ? 'Retry' : 'Refresh overview'}</button>
+        </div>
       </header>
       {loading && <p role="status">Loading storage overview…</p>}
       {error && <p role="alert">{error}</p>}
@@ -73,6 +98,7 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
           </dl>
         </div>
       )}
+      {feedback && <Toast tone={feedback.error ? 'error' : 'success'} onClose={() => setFeedback(null)}>{feedback.message}</Toast>}
     </section>
   )
 }

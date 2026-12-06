@@ -49,3 +49,31 @@ describe('AdminOverview', () => {
     await waitFor(() => expect(refreshed).toBe(1))
   })
 })
+
+describe('AdminOverview cleanup', () => {
+  test('removes unused files, reports what was freed and reloads the figures', async () => {
+    const calls = installFetch(
+      ['GET', /\/admin\/overview$/, () => overview()],
+      ['POST', /\/admin\/storage\/cleanup$/, () => ({ files: 2, bytes: 3 * 1024 ** 2, failures: 0 })],
+    )
+    const user = userEvent.setup()
+    render(<AdminOverview refreshSession={async () => {}} />)
+    await screen.findByText('1.2.3')
+    await user.click(screen.getByRole('button', { name: 'Clean up unused files' }))
+    expect(await screen.findByText('Removed 2 unused files, freeing 3 MiB.')).toBeTruthy()
+    expect(calls.filter((call) => call.method === 'GET' && call.path.endsWith('/admin/overview')).length).toBe(2)
+  })
+
+  test('says so when there is nothing to remove and shows failures as an error', async () => {
+    let reply = { files: 0, bytes: 0, failures: 0 }
+    installFetch(['GET', /\/admin\/overview$/, () => overview()], ['POST', /\/admin\/storage\/cleanup$/, () => reply])
+    const user = userEvent.setup()
+    render(<AdminOverview refreshSession={async () => {}} />)
+    await screen.findByText('1.2.3')
+    await user.click(screen.getByRole('button', { name: 'Clean up unused files' }))
+    expect(await screen.findByText('Nothing to clean up.')).toBeTruthy()
+    reply = { files: 1, bytes: 10, failures: 2 }
+    await user.click(screen.getByRole('button', { name: 'Clean up unused files' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('2 could not be removed')
+  })
+})

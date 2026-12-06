@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
@@ -51,6 +52,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 @Service
 @DependsOnDatabaseInitialization
+@Slf4j
 public class BlobStore implements InitializingBean, HealthIndicator {
 
     private static final int BUFFER_BYTES = 64 * 1024;
@@ -116,7 +118,9 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         try {
             var content = receive(input, stage, allowed);
             synchronized (lock(owner, content.sha256())) {
-                return finishReceipt(owner, ticket, stage, content);
+                var stored = finishReceipt(owner, ticket, stage, content);
+                blobs.touch(stored.id().toString());
+                return stored;
             }
         } catch (IOException failure) {
             RuntimeException unavailable = isDiskFull(failure) ? new StorageFullException(failure) : new BlobStorageException(failure);
@@ -158,6 +162,44 @@ public class BlobStore implements InitializingBean, HealthIndicator {
         return blobs.hasUnavailableBlobs()
                 ? Health.down().build() : Health.up().build();
     }
+
+    /**
+     * Deletes stored files that nothing refers to and that were last used before {@code cutoff}. The bytes go first, then the
+     * row: a failure in between leaves a row without bytes, which the next run removes. A file that is referenced or was just
+     * reused is never touched, and the database refuses to drop a referenced row.
+     */
+    public CleanupResult cleanUp(long cutoff) {
+        int files = 0;
+        long bytes = 0;
+        int failures = 0;
+        while (true) {
+            var batch = blobs.findUnreferenced(cutoff, RECOVERY_BATCH_SIZE);
+            int removed = 0;
+            for (var row : batch) {
+                try {
+                    synchronized (lock(row.owner(), row.sha256())) {
+                        var path = blobPath(row);
+                        if (blobs.isStillUnreferenced(row.id(), cutoff)) {
+                            Files.deleteIfExists(path);
+                            if (blobs.deleteUnreferenced(row.id(), cutoff)) {
+                                files++;
+                                removed++;
+                                bytes += row.size();
+                            }
+                        }
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    failures++;
+                    log.warn("Could not remove an unused stored file: blob={} ({})", row.id(), failure.getClass().getName());
+                }
+            }
+            if (batch.size() < RECOVERY_BATCH_SIZE || removed == 0) {
+                return new CleanupResult(files, bytes, failures);
+            }
+        }
+    }
+
+    public record CleanupResult(int files, long bytes, int failures) {}
 
     public long usableSpace() throws IOException {
         requireDirectory(modelsDirectory, false);

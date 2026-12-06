@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record6;
 import org.jooq.Records;
 import org.jooq.SelectConditionStep;
@@ -14,7 +15,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 import static io.meshary.database.generated.Tables.BLOBS;
+import static io.meshary.database.generated.Tables.REVISION_FILES;
 import static org.jooq.impl.DSL.noCondition;
+import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
 
 @Repository
@@ -34,8 +37,8 @@ public class BlobRepository {
     }
 
     public void beginReceipt(String owner, String ticket) {
-        database.insertInto(BLOBS, BLOBS.ID, BLOBS.OWNER_ID, BLOBS.STATE, BLOBS.STAGING_ID)
-                .values(ticket, owner, RECEIVING, ticket).execute();
+        database.insertInto(BLOBS, BLOBS.ID, BLOBS.OWNER_ID, BLOBS.STATE, BLOBS.STAGING_ID, BLOBS.TOUCHED_AT)
+                .values(ticket, owner, RECEIVING, ticket, System.currentTimeMillis()).execute();
     }
 
     public boolean hasReceivingTicket(String ticket) {
@@ -65,6 +68,31 @@ public class BlobRepository {
 
     public @Nullable BlobRow findByHash(String owner, String hash) {
         return rows().and(BLOBS.OWNER_ID.eq(owner)).and(BLOBS.SHA256.eq(hash)).fetchOne(Records.mapping(BlobRow::new));
+    }
+
+    public void touch(String id) {
+        database.update(BLOBS).set(BLOBS.TOUCHED_AT, System.currentTimeMillis()).where(BLOBS.ID.eq(id)).execute();
+    }
+
+    /** Stored files that no draft or revision refers to and that were last used before {@code cutoff}. */
+    public List<BlobRow> findUnreferenced(long cutoff, int limit) {
+        return rows().and(BLOBS.STATE.in(READY, MISSING)).and(BLOBS.TOUCHED_AT.lt(cutoff)).and(notExists(referencesTo(BLOBS.OWNER_ID, BLOBS.ID)))
+                .orderBy(BLOBS.ID).limit(limit).fetch(Records.mapping(BlobRow::new));
+    }
+
+    public boolean isStillUnreferenced(String id, long cutoff) {
+        return database.fetchExists(selectOne().from(BLOBS).where(BLOBS.ID.eq(id).and(BLOBS.STATE.in(READY, MISSING))
+                .and(BLOBS.TOUCHED_AT.lt(cutoff)).and(notExists(referencesTo(BLOBS.OWNER_ID, BLOBS.ID)))));
+    }
+
+    /** Removes the row only if it is still unreferenced and untouched; the database also refuses to drop a referenced row. */
+    public boolean deleteUnreferenced(String id, long cutoff) {
+        return database.deleteFrom(BLOBS).where(BLOBS.ID.eq(id).and(BLOBS.STATE.in(READY, MISSING)).and(BLOBS.TOUCHED_AT.lt(cutoff))
+                .and(notExists(referencesTo(BLOBS.OWNER_ID, BLOBS.ID)))).execute() == 1;
+    }
+
+    private static SelectConditionStep<?> referencesTo(Field<String> owner, Field<String> blob) {
+        return selectOne().from(REVISION_FILES).where(REVISION_FILES.OWNER_ID.eq(owner).and(REVISION_FILES.BLOB_ID.eq(blob)));
     }
 
     public boolean hasUnavailableBlobs() {
