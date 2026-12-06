@@ -184,3 +184,20 @@ details form {
 label.check {
   display: block;
 }
+
+.confirm-dialog {
+  max-width: 28rem;
+  padding: 1.25rem;
+  border: 1px solid #717b70;
+  border-radius: 0.5rem;
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+button.danger {
+  background: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+}

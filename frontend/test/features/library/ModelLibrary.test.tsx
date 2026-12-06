@@ -90,11 +90,14 @@ describe('ModelLibrary', () => {
     const user = userEvent.setup()
     render(<ModelLibrary refreshSession={noRefresh} />)
     await screen.findByRole('heading', { name: 'Gear' })
-    window.confirm = () => false
     await user.click(screen.getByRole('button', { name: 'Delete Gear' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Delete “Gear”?' })).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
-    window.confirm = () => true
     await user.click(screen.getByRole('button', { name: 'Delete Gear' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete model' }))
     expect(await screen.findByText('Model deleted.')).toBeTruthy()
   })
 

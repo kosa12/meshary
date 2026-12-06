@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { requireSuccess, write } from '../../api/client'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { fetchLabels, nameForm } from './api'
 import { kindNames, kindTitles, type LabelKind, type LabelSummary } from './types'
 
@@ -8,6 +9,7 @@ function KindManager({ kind, refreshSession, changed }: { kind: LabelKind; refre
   const [editing, setEditing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { confirm, dialog } = useConfirm()
 
   async function load() {
     try {
@@ -53,6 +55,7 @@ function KindManager({ kind, refreshSession, changed }: { kind: LabelKind; refre
 
   return (
     <section aria-label={kindTitles[kind]}>
+      {dialog}
       <h4>{kindTitles[kind]}</h4>
       {error && <p role="alert">{error}</p>}
       {items === null && !error && <p role="status">Loading {kindTitles[kind].toLowerCase()}…</p>}
@@ -70,8 +73,13 @@ function KindManager({ kind, refreshSession, changed }: { kind: LabelKind; refre
               <>
                 <span>{item.name}</span> <small>{item.modelCount} {item.modelCount === 1 ? 'model' : 'models'}</small>{' '}
                 <button type="button" disabled={busy} aria-label={`Rename ${item.name}`} onClick={() => setEditing(item.id)}>Rename</button>{' '}
-                <button type="button" disabled={busy} aria-label={`Delete ${item.name}`} onClick={() => {
-                  if (window.confirm(`Delete the ${kindNames[kind]} “${item.name}”? Models are kept.`)) void change('DELETE', `/${kind}/${item.id}`)
+                <button type="button" disabled={busy} aria-label={`Delete ${item.name}`} onClick={async () => {
+                  const confirmed = await confirm({
+                    title: `Delete the ${kindNames[kind]} “${item.name}”?`,
+                    message: 'Models that use it are kept; only the label is removed.',
+                    confirmLabel: `Delete ${kindNames[kind]}`,
+                  })
+                  if (confirmed) void change('DELETE', `/${kind}/${item.id}`)
                 }}>Delete</button>
               </>
             )}

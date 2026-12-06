@@ -81,13 +81,14 @@ describe('LabelManager', () => {
     const user = userEvent.setup()
     render(<LabelManager refreshSession={noRefresh} changed={() => {}} />)
     await screen.findByText('printed')
-    const asked: string[] = []
-    window.confirm = (message?: string) => { asked.push(String(message)); return false }
     await user.click(screen.getByRole('button', { name: 'Delete printed' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Delete the tag “printed”?' })).toBeTruthy()
+    expect(within(dialog).getByText(/Models that use it are kept/)).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
-    expect(asked[0]).toContain('Models are kept')
-    window.confirm = () => true
     await user.click(screen.getByRole('button', { name: 'Delete printed' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete tag' }))
     await waitFor(() => expect(screen.queryByText('printed')).toBeNull())
   })
 

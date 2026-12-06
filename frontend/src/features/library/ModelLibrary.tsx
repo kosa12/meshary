@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { DraftFiles } from '../files'
 import { fetchLabels, LabelManager, ModelLabels, type LabelRef } from '../labels'
 import { noFilters, queryString, type Filters } from './filters'
+import { BulkBar, type BulkAction } from './BulkBar'
 import { LibraryFilters } from './LibraryFilters'
 import { ModelCard } from './ModelCard'
 import { ModelForm } from './ModelForm'
@@ -26,6 +28,8 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [collectionOptions, setCollectionOptions] = useState<LabelRef[]>([])
   const [tagOptions, setTagOptions] = useState<LabelRef[]>([])
   const [labelVersion, setLabelVersion] = useState(0)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const { confirm, dialog } = useConfirm()
 
   useEffect(() => {
     fetchLabels('collections').then(setCollectionOptions, () => setCollectionOptions([]))
@@ -51,6 +55,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
       } else {
         setResults(data)
         setPage(targetPage)
+        setSelected((current) => new Set(data.items.filter((item) => current.has(item.id)).map((item) => item.id)))
       }
     } catch (failure) {
       setResults(null)
@@ -86,7 +91,12 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   }
 
   async function remove(model: LibraryModel) {
-    if (window.confirm(`Delete “${model.title}” and its draft?`)) {
+    const confirmed = await confirm({
+      title: `Delete “${model.title}”?`,
+      message: 'The model and its draft will be permanently deleted. This cannot be undone.',
+      confirmLabel: 'Delete model',
+    })
+    if (confirmed) {
       await change('DELETE', `/models/${model.id}`, 'Model deleted.')
     }
   }
@@ -125,6 +135,42 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
     }
   }
 
+  async function bulk(action: BulkAction, label: string) {
+    const ids = [...selected]
+    if (action === 'DELETE') {
+      const noun = ids.length === 1 ? 'model' : 'models'
+      const confirmed = await confirm({
+        title: `Delete ${ids.length} ${noun}?`,
+        message: `${ids.length === 1 ? 'This model and its draft' : `These ${ids.length} models and their drafts`} will be permanently deleted. This cannot be undone.`,
+        confirmLabel: `Delete ${ids.length} ${noun}`,
+      })
+      if (!confirmed) return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const fields = new FormData()
+      fields.set('action', action)
+      ids.forEach((id) => fields.append('ids', id))
+      if (label) fields.set('label', label)
+      const response = await write('POST', '/models/bulk', fields)
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      const result = await response.json() as { succeeded: number; failed: number; results: Array<{ id: string; ok: boolean }> }
+      setSelected(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)))
+      setLabelVersion((v) => v + 1)
+      await load(page)
+      const done = `${result.succeeded} ${result.succeeded === 1 ? 'model' : 'models'} updated.`
+      if (result.failed > 0) setError(`${done} ${result.failed} could not be changed and remain selected.`)
+      else setNotice(done)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not apply the bulk action.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function reloadModel(id: string) {
     const response = await fetch(`${api}/models/${id}`)
     if (response.status === 401) return refreshSession()
@@ -138,19 +184,24 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   return (
     <section aria-labelledby="library-title">
       <h2 id="library-title">Your library</h2>
+      {dialog}
       {!editor && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
       {editor && <ModelForm model={model} busy={busy} onSubmit={save} onCancel={() => { setEditor(null); setError('') }} />}
       {!editor && <LibraryFilters filters={filters} search={search} active={applied.current !== ''} loading={loading}
         collections={collectionOptions} tags={tagOptions} onSearchChange={setSearch}
         onSearch={() => apply({ ...filters, q: search.trim() })} onApply={apply} />}
       {!editor && <LabelManager refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); void load(page) }} />}
+      {!editor && results !== null && results.items.length > 0 && <BulkBar selected={selected.size} visible={results.items.length}
+        busy={busy || loading} collections={collectionOptions} tags={tagOptions}
+        onSelectAll={() => setSelected(new Set(results.items.map((item) => item.id)))} onClear={() => setSelected(new Set())} onApply={bulk} />}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Loading models…</p>}
       {!loading && results === null && <button type="button" onClick={() => load(page)}>Retry library load</button>}
       {!loading && results?.items.length === 0 && <p>{applied.current ? 'No models match your search and filters.' : 'Your library is empty.'}</p>}
       {results?.items.map((item) => (
-        <ModelCard key={item.id} item={item} disabled={locked} filesOpen={openFiles === item.id}
+        <ModelCard key={item.id} item={item} disabled={locked} selected={selected.has(item.id)}
+          onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={openFiles === item.id}
           onFiles={() => setOpenFiles(item.id)} onFavorite={() => void toggleFavorite(item)}
           onOrganize={() => setOpenLabels(item.id)} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
           {openLabels === item.id && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}

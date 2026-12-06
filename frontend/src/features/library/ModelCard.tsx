@@ -3,9 +3,11 @@ import { LabelChips } from '../labels'
 import { ModelThumbnail } from './ModelThumbnail'
 import type { LibraryModel } from './types'
 
-export function ModelCard({ item, disabled, filesOpen, onFiles, onFavorite, onOrganize, onEdit, onDelete, children }: {
+export function ModelCard({ item, disabled, selected, onSelect, filesOpen, onFiles, onFavorite, onOrganize, onEdit, onDelete, children }: {
   item: LibraryModel
   disabled: boolean
+  selected: boolean
+  onSelect: (selected: boolean) => void
   filesOpen: boolean
   onFiles: () => void
   onFavorite: () => void
@@ -16,6 +18,8 @@ export function ModelCard({ item, disabled, filesOpen, onFiles, onFavorite, onOr
 }) {
   return (
     <article className="model">
+      <label className="check"><input type="checkbox" checked={selected} disabled={disabled}
+        onChange={(event) => onSelect(event.target.checked)} aria-label={`Select ${item.title}`} /> Select</label>
       <div className="model-heading">
         <ModelThumbnail model={item} />
         <h3>{item.title}</h3>
