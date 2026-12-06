@@ -49,10 +49,16 @@ volumes:
   meshary-files:
 ```
 
-Then start it:
+Then start it. Docker downloads the image the first time:
 
 ```bash
 docker compose up -d
+```
+
+To download the image on its own, for example to check that your machine can reach it:
+
+```bash
+docker pull ghcr.io/kosa12/meshary:latest
 ```
 
 Open <http://localhost:8686>. The first screen creates the administrator account; after that, sign in.
