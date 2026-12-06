@@ -4,7 +4,9 @@ import {
 } from 'three'
 import type { MeshData } from './meshPreview'
 
-export const THUMBNAIL_SIZE = 512
+/** Thumbnails are 4:3, the shape of a library card, so they fill it. */
+export const THUMBNAIL_WIDTH = 512
+export const THUMBNAIL_HEIGHT = 384
 const FIELD_OF_VIEW = 75
 
 /** The camera position that fits a mesh of the given radius, looking from the same angle as the interactive viewer. */
@@ -17,12 +19,13 @@ export function cameraPosition(radius: number, aspect = 1, fov = FIELD_OF_VIEW):
 }
 
 /**
- * Draws the mesh once, offscreen, as a 512 × 512 PNG with the viewer's default look.
+ * Draws the mesh once, offscreen, as a 512 × 384 PNG with the viewer's default look.
  * Rejects when WebGL is unavailable; it never touches the visible page.
  */
 export async function renderThumbnail(mesh: MeshData): Promise<Blob> {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = THUMBNAIL_SIZE
+  canvas.width = THUMBNAIL_WIDTH
+  canvas.height = THUMBNAIL_HEIGHT
   let renderer: WebGLRenderer
   try {
     renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
@@ -32,7 +35,7 @@ export async function renderThumbnail(mesh: MeshData): Promise<Blob> {
   const geometry = new BufferGeometry()
   const material = new MeshStandardMaterial({ color: '#fbfcfb', side: DoubleSide })
   try {
-    renderer.setSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, false)
+    renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false)
     renderer.setClearColor('#182630')
     geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3))
     geometry.computeVertexNormals()
@@ -44,8 +47,8 @@ export async function renderThumbnail(mesh: MeshData): Promise<Blob> {
     fill.position.set(-3, 2, 1)
     scene.add(new AmbientLight('#ffffff', 0.85), front, fill, new Mesh(geometry, material))
 
-    const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.1, 1000)
-    camera.position.set(...cameraPosition(mesh.radius))
+    const camera = new PerspectiveCamera(FIELD_OF_VIEW, THUMBNAIL_WIDTH / THUMBNAIL_HEIGHT, 0.1, 1000)
+    camera.position.set(...cameraPosition(mesh.radius, THUMBNAIL_WIDTH / THUMBNAIL_HEIGHT))
     camera.lookAt(0, 0, 0)
     renderer.render(scene, camera)
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(

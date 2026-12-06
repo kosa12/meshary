@@ -1,9 +1,11 @@
 import { Toast } from '../components/Toast'
 import { useState } from 'react'
-import { Boxes, HardDrive, Info, LogOut, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { DEFAULT_MESH_COLOR, MeshColorContext } from '../lib/meshColor'
+import { Boxes, HardDrive, Info, LogOut, Palette, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { AccountSettings } from '../features/accounts'
 import { Logo } from '../components/Logo'
 import { UploadSettings } from '../features/admin/UploadSettings'
+import { Appearance } from '../features/appearance/Appearance'
 import { About } from '../features/about/About'
 import { AdminOverview } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
@@ -23,12 +25,14 @@ export function AuthApp() {
     const sections: Array<{ id: string; label: string; Icon: LucideIcon }> = [
       { id: 'settings-account', label: 'Account', Icon: UserRound },
       { id: 'settings-users', label: 'Users', Icon: Users },
+      { id: 'settings-appearance', label: 'Appearance', Icon: Palette },
       { id: 'settings-uploads', label: 'Uploads', Icon: SlidersHorizontal },
       { id: 'settings-storage', label: 'Storage', Icon: HardDrive },
       { id: 'settings-about', label: 'About', Icon: Info },
     ]
     // Panels stay mounted (hidden) so the library keeps its page, filters and open panels while you visit settings.
     return (
+      <MeshColorContext.Provider value={user.meshColor ?? DEFAULT_MESH_COLOR}>
       <div className="shell">
         <aside className="sidebar">
           <h1 className="wordmark"><Logo />Meshary</h1>
@@ -67,6 +71,7 @@ export function AuthApp() {
             )}
             <div className="settings-body">
               <AccountSettings user={user} refreshSession={refresh} />
+              <Appearance user={user} refreshSession={refresh} />
               {user.role === 'ADMIN' && <UploadSettings refreshSession={refresh} />}
               {user.role === 'ADMIN' && <AdminOverview refreshSession={refresh} />}
               <About />
@@ -75,6 +80,7 @@ export function AuthApp() {
         </main>
         {error && <Toast tone="error" onClose={clearError}>{error}</Toast>}
       </div>
+      </MeshColorContext.Provider>
     )
   }
   return (

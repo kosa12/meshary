@@ -5,6 +5,7 @@ import io.meshary.model.AccountPrincipal;
 import io.meshary.repository.AccountRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,10 @@ public class AuthAccounts implements UserDetailsService {
     /** The stored name: a session keeps the name it signed in with, which goes stale after a rename. */
     public String currentUsername(AccountPrincipal principal) {
         return accounts.findUsername(principal.getId()).orElse(principal.getUsername());
+    }
+
+    public String meshColor(UUID id) {
+        return "#" + accounts.findMeshColor(id).orElse(AccountRepository.DEFAULT_MESH_COLOR);
     }
 
     public boolean sessionIsCurrent(AccountPrincipal principal) {

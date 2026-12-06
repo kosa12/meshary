@@ -1,8 +1,7 @@
 import { Dialog } from '../../components/Dialog'
 import { Toast } from '../../components/Toast'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ChevronRight, KeyRound, Palette, Pencil, UserPlus } from 'lucide-react'
-import { useTheme, type Theme } from '../../lib/theme'
+import { ChevronRight, KeyRound, Pencil, UserPlus } from 'lucide-react'
 import { api, requireSuccess, write } from '../../api/client'
 import type { CurrentUser } from '../auth/types'
 import { formatBytes } from '../admin/formatBytes'
@@ -10,9 +9,6 @@ import { formatBytes } from '../admin/formatBytes'
 type Account = CurrentUser & { enabled: boolean; usedBytes?: number; quotaBytes?: number | null }
 type Storage = { usedBytes: number; quotaBytes: number | null }
 const GIB = 1024 ** 3
-const THEMES: { value: Theme; label: string }[] = [
-  { value: 'system', label: 'Same as device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' },
-]
 const usage = (used: number, quota: number | null | undefined) =>
   quota == null ? `${formatBytes(used)} used` : `${formatBytes(used)} of ${formatBytes(quota)}`
 type Props = { user: CurrentUser; refreshSession: () => Promise<void> }
@@ -23,8 +19,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [storage, setStorage] = useState<Storage | null>(null)
-  const [panel, setPanel] = useState<'password' | 'create' | 'appearance' | Account | null>(null)
-  const [theme, setTheme] = useTheme()
+  const [panel, setPanel] = useState<'password' | 'create' | Account | null>(null)
   const admin = user.role === 'ADMIN'
 
   async function loadAccounts() {
@@ -91,9 +86,6 @@ export function AccountSettings({ user, refreshSession }: Props) {
         <div className="settings-panel">
           <p className="settings-row settings-role"><span>Role</span><strong>{admin ? 'Administrator' : 'User'}</strong></p>
           {storage && <p className="settings-row"><span>Storage</span><strong>{usage(storage.usedBytes, storage.quotaBytes)}</strong></p>}
-          <button type="button" className="settings-action" onClick={() => setPanel('appearance')}>
-            <Palette size={16} aria-hidden="true" />Appearance<small>{THEMES.find((option) => option.value === theme)?.label}</small><ChevronRight size={16} aria-hidden="true" className="chevron" />
-          </button>
           <button type="button" className="settings-action" onClick={() => setPanel('password')}>
             <KeyRound size={16} aria-hidden="true" />Change password<ChevronRight size={16} aria-hidden="true" className="chevron" />
           </button>
@@ -137,17 +129,6 @@ export function AccountSettings({ user, refreshSession }: Props) {
             ))}
           </div>
         </section>
-      )}
-      {panel === 'appearance' && (
-        <Dialog side title="Appearance" onClose={() => setPanel(null)}>
-          <fieldset>
-            <legend>Theme</legend>
-            {THEMES.map(({ value, label }) => (
-              <label key={value} className="check"><input type="radio" name="theme" checked={theme === value} onChange={() => setTheme(value)} />{label}</label>
-            ))}
-          </fieldset>
-          <p className="settings-hint">Applies at once and is remembered in this browser only.</p>
-        </Dialog>
       )}
       {panel === 'password' && (
         <Dialog side title="Change password" onClose={() => setPanel(null)}>

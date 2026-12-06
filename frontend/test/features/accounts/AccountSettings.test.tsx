@@ -181,20 +181,3 @@ describe('AccountSettings', () => {
     await waitFor(() => expect(refreshed).toBe(1))
   })
 })
-
-describe('AccountSettings appearance', () => {
-  test('switches the theme at once and remembers it in the browser', async () => {
-    localStorage.clear()
-    installFetch(['GET', /\/me\/storage$/, () => ({ usedBytes: 0, quotaBytes: null })])
-    const user = userEvent.setup()
-    render(<AccountSettings user={{ ...admin, role: 'USER' }} refreshSession={noRefresh} />)
-    await user.click(screen.getByRole('button', { name: /Appearance/ }))
-    await user.click(screen.getByRole('radio', { name: 'Dark' }))
-    expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(localStorage.getItem('meshary-theme')).toBe('dark')
-    await user.click(screen.getByRole('radio', { name: 'Light' }))
-    expect(document.documentElement.dataset.theme).toBe('light')
-    await user.click(screen.getByRole('radio', { name: 'Same as device' }))
-    expect(localStorage.getItem('meshary-theme')).toBeNull()
-  })
-})

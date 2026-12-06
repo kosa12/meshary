@@ -97,6 +97,17 @@ public class AccountRepository {
                 .where(REVISION_FILES.OWNER_ID.eq(owner.toString()).and(REVISION_FILES.BLOB_ID.eq(blob.toString()))));
     }
 
+    public static final String DEFAULT_MESH_COLOR = "fbfcfb";
+
+    public Optional<String> findMeshColor(UUID id) {
+        return database.select(ACCOUNTS.MESH_COLOR).from(ACCOUNTS).where(ACCOUNTS.ID.eq(id.toString()))
+                .fetchOptional(Records.mapping(color -> color));
+    }
+
+    public boolean setMeshColor(UUID id, String color) {
+        return database.update(ACCOUNTS).set(ACCOUNTS.MESH_COLOR, color).where(ACCOUNTS.ID.eq(id.toString())).execute() == 1;
+    }
+
     public boolean setQuota(UUID id, Long quotaBytes) {
         return database.update(ACCOUNTS).set(ACCOUNTS.QUOTA_BYTES, quotaBytes).where(ACCOUNTS.ID.eq(id.toString())).execute() == 1;
     }

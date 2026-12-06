@@ -132,7 +132,7 @@ progress { width: 100%; max-width: 10rem; height: 0.375rem; accent-color: var(--
 .model:hover, .model:focus-within { box-shadow: var(--shadow-md); border-color: var(--color-rule); }
 .model.selected { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent), var(--shadow-sm); }
 .model-media { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-paper); }
-.model-thumbnail { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.model-thumbnail { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .model-thumbnail.placeholder { display: grid; place-content: center; justify-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 .model-select { position: absolute; top: var(--space-sm); left: var(--space-sm); width: 1.125rem; height: 1.125rem; }
 .model-favorite { position: absolute; top: var(--space-xs); right: var(--space-xs); width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-plate) 88%, transparent); color: var(--color-ink-2); box-shadow: var(--shadow-sm); }
@@ -301,6 +301,10 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 3.25rem; margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); }
 .settings-row span { color: var(--color-muted); }
 .settings-row strong { font-weight: 600; }
+.settings-label { display: grid; gap: var(--space-3xs); }
+.settings-choices input[type="color"] { flex: none; width: 3rem; height: 2.25rem; padding: var(--space-3xs); cursor: pointer; }
+.settings-label small { color: var(--color-muted); }
+.settings-choices { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-sm); }
 .settings-action { display: flex; align-items: center; width: 100%; justify-content: flex-start; gap: var(--space-sm); min-height: 3.25rem; padding: 0 var(--space-md); border: 0; border-radius: 0; background: none; font-size: var(--text-sm); }
 .settings-panel > .settings-action:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .settings-action:hover:not(:disabled) { background: color-mix(in oklab, var(--color-paper) 40%, var(--color-plate)); border-color: transparent; }

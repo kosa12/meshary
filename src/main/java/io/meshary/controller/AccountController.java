@@ -80,6 +80,12 @@ class AccountController {
         accounts.resetPassword(actor, id, password);
     }
 
+    @PostMapping(path = "/me/mesh-color", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setMeshColor(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam String color) {
+        accounts.setMeshColor(principal.getId(), color);
+    }
+
     @PostMapping(path = "/me/password", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void changePassword(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam String currentPassword,

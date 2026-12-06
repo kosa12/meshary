@@ -9,6 +9,6 @@ export function ModelThumbnail({ model }: { model: LibraryModel }) {
   if (version === null || version === failedVersion) {
     return <span className="model-thumbnail placeholder"><Box size={28} aria-hidden="true" />No thumbnail</span>
   }
-  return <img className="model-thumbnail" alt="" width={320} height={200} loading="lazy"
+  return <img className="model-thumbnail" alt="" width={320} height={240} loading="lazy"
     src={`${api}/models/${model.id}/thumbnail?v=${version}`} onError={() => setFailedVersion(version)} />
 }

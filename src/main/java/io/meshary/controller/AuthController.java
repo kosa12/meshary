@@ -54,7 +54,8 @@ class AuthController {
 
     @GetMapping("/me")
     CurrentUser me(@AuthenticationPrincipal AccountPrincipal principal) {
-        return new CurrentUser(principal.getId(), accounts.currentUsername(principal), principal.getRole());
+        return new CurrentUser(principal.getId(), accounts.currentUsername(principal), principal.getRole(),
+                accounts.meshColor(principal.getId()));
     }
 
 }

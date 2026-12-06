@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
+import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from './renderThumbnail'
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
+import { MeshColorContext } from '../../lib/meshColor'
 import { Canvas, useThree } from '@react-three/fiber'
 import { Camera, Focus, Maximize, RotateCcw } from 'lucide-react'
 import { OrbitControls } from '@react-three/drei'
@@ -29,18 +31,20 @@ function MeshScene({ mesh, options, view, capture }: {
   useEffect(() => {
     capture.current = () => {
       const thumbnail = document.createElement('canvas')
-      thumbnail.width = thumbnail.height = 512
+      thumbnail.width = THUMBNAIL_WIDTH
+      thumbnail.height = THUMBNAIL_HEIGHT
       const context = thumbnail.getContext('2d')
       const source = gl.domElement
       if (!context || !source.width || !source.height) return Promise.reject(new Error('The preview is not ready to capture.'))
       // Capture immediately after rendering, while the WebGL drawing buffer is valid.
       gl.render(scene, camera)
-      const scale = 512 / Math.max(source.width, source.height)
+      // Fill the 4:3 frame from the middle of the view, cropping what does not fit instead of leaving bars.
+      const scale = Math.max(THUMBNAIL_WIDTH / source.width, THUMBNAIL_HEIGHT / source.height)
       const width = source.width * scale
       const height = source.height * scale
       context.fillStyle = '#182630'
-      context.fillRect(0, 0, 512, 512)
-      context.drawImage(source, (512 - width) / 2, (512 - height) / 2, width, height)
+      context.fillRect(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+      context.drawImage(source, (THUMBNAIL_WIDTH - width) / 2, (THUMBNAIL_HEIGHT - height) / 2, width, height)
       return new Promise<Blob>((resolve, reject) => thumbnail.toBlob(
         (image) => image ? resolve(image) : reject(new Error('Could not generate the thumbnail.')), 'image/png',
       ))
@@ -98,7 +102,8 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
 }) {
   const [webgl] = useState(canRenderMesh)
   const [view, setView] = useState<ViewRequest>({ reset: true })
-  const [options, setOptions] = useState<DisplayOptions>({ color: '#fbfcfb', wireframe: false, grid: true, axes: true })
+  const defaultColor = useContext(MeshColorContext)
+  const [options, setOptions] = useState<DisplayOptions>({ color: defaultColor, wireframe: false, grid: true, axes: true })
   const [fullscreenError, setFullscreenError] = useState('')
   const [captureError, setCaptureError] = useState('')
   const [capturing, setCapturing] = useState(false)

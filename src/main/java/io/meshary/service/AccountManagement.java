@@ -5,6 +5,7 @@ import io.meshary.exception.AuthenticationRequiredException;
 import io.meshary.exception.ForbiddenOperationException;
 import io.meshary.exception.InvalidAccountDetailsException;
 import io.meshary.exception.InvalidCredentialsException;
+import io.meshary.exception.InvalidMeshColorException;
 import io.meshary.exception.InvalidNewPasswordException;
 import io.meshary.exception.LastAdministratorException;
 import io.meshary.exception.SelfDisableException;
@@ -16,7 +17,9 @@ import io.meshary.model.AccountSummary;
 import io.meshary.model.StorageUsage;
 import io.meshary.repository.AccountRepository;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +37,8 @@ import static io.meshary.service.AuthAccounts.validUsername;
 @Service
 @RequiredArgsConstructor
 public class AccountManagement {
+
+    private static final Pattern MESH_COLOR = Pattern.compile("#[0-9a-f]{6}");
 
     private final AccountRepository accounts;
     private final PasswordEncoder passwords;
@@ -120,6 +125,16 @@ public class AccountManagement {
             throw new AuthenticationRequiredException();
         }
         log.info("Account password changed: account={}", id);
+    }
+
+    public void setMeshColor(UUID id, String color) {
+        var normalized = color == null ? "" : color.trim().toLowerCase(Locale.ROOT);
+        if (!MESH_COLOR.matcher(normalized).matches()) {
+            throw new InvalidMeshColorException();
+        }
+        if (!accounts.setMeshColor(id, normalized.substring(1))) {
+            throw new AuthenticationRequiredException();
+        }
     }
 
     private String encodeNewPassword(String password) {
