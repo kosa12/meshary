@@ -73,6 +73,10 @@ public class LabelRepository {
         }
     }
 
+    public boolean exists(UUID owner, LabelKind kind, UUID id) {
+        return database.fetchExists(selectOne().from(LABELS).where(scoped(owner, kind, id)));
+    }
+
     public boolean delete(UUID owner, LabelKind kind, UUID id) {
         return database.deleteFrom(LABELS).where(scoped(owner, kind, id)).execute() == 1;
     }

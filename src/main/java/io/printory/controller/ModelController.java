@@ -1,11 +1,14 @@
 package io.printory.controller;
 
 import io.printory.model.AccountPrincipal;
+import io.printory.model.BulkResult;
 import io.printory.model.LibraryModel;
 import io.printory.model.ModelFilter;
 import io.printory.model.ModelMetadata;
 import io.printory.model.ModelPage;
+import io.printory.service.BulkModels;
 import io.printory.service.ModelLibrary;
+import java.util.List;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 class ModelController {
 
     private final ModelLibrary library;
+    private final BulkModels bulk;
 
     @GetMapping
     ModelPage list(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam(defaultValue = "0") int page,
@@ -47,6 +51,12 @@ class ModelController {
     @ResponseStatus(HttpStatus.CREATED)
     LibraryModel create(@AuthenticationPrincipal AccountPrincipal principal, @ModelAttribute ModelMetadata metadata) {
         return library.create(principal.getId(), metadata);
+    }
+
+    @PostMapping(path = "/bulk", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    BulkResult bulk(@AuthenticationPrincipal AccountPrincipal principal, @RequestParam(required = false) String action,
+            @RequestParam(required = false) List<String> ids, @RequestParam(required = false) String label) {
+        return bulk.apply(principal.getId(), action, ids, label);
     }
 
     @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
