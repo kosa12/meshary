@@ -167,4 +167,41 @@ describe('DraftFiles', () => {
     pick('Choose thumbnail PNG (up to 512 × 512 pixels)', new File([new Uint8Array(5)], 'big.png', { type: 'image/png' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The thumbnail must be a PNG of at most 512 × 512 pixels.'))
   })
+
+  test('removes a file after confirmation and reloads the list', async () => {
+    let files = [stored(), stored({ id: 'f2', path: 'lid.stl' })]
+    const calls = installFetch(['GET', /\/drafts\/d1\/files$/, () => files],
+      ['DELETE', /\/files\/f2$/, () => { files = [files[0]]; return empty() }])
+    const user = userEvent.setup()
+    render(<DraftFiles {...props} />)
+    await user.click(await screen.findByRole('button', { name: 'Remove lid.stl' }))
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove lid.stl' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Remove parts/gear.stl' })).toBeTruthy()
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1)
+  })
+
+  test('keeps the file when removal is cancelled, and shows a failed removal', async () => {
+    let fail = false
+    installFetch(list([stored()]), ['DELETE', /\/files\/f1$/, () => { fail = true; return problem(404, 'The requested file could not be found.') }])
+    const user = userEvent.setup()
+    render(<DraftFiles {...props} />)
+    await user.click(await screen.findByRole('button', { name: 'Remove parts/gear.stl' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(fail).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Remove parts/gear.stl' }))
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be found')
+    expect(screen.getByRole('button', { name: 'Remove parts/gear.stl' })).toBeTruthy()
+  })
+
+  test('shows the path conflict message for a duplicate upload', async () => {
+    FakeXhr.outcome = (xhr) => xhr.finish(409, { detail: 'This draft already has a file at that path.' })
+    installFetch(list([]))
+    render(<DraftFiles {...props} />)
+    pick('Choose files', new File(['x'], 'gear.stl'))
+    expect((await screen.findByRole('alert')).textContent).toBe('This draft already has a file at that path.')
+  })
 })

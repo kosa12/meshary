@@ -288,4 +288,24 @@ describe('ModelLibrary', () => {
     await user.click(await screen.findByRole('button', { name: 'New draft for Released' }))
     expect((await screen.findByRole('alert')).textContent).toContain('already has a draft')
   })
+
+  test('opens the revision history of a published model and refreshes the card after a change', async () => {
+    let revision = 2
+    installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision, draftId: null })])],
+      ['GET', /\/models\/b$/, () => model({ id: 'b', title: 'Released', revision, draftId: null })],
+      ['GET', /\/models\/b\/revisions$/, () => [
+        { id: 'r2', sequence: 2, changelog: null, publishedAt: 2, fileCount: 1, current: revision === 2 },
+        { id: 'r1', sequence: 1, changelog: null, publishedAt: 1, fileCount: 1, current: revision === 1 },
+      ]],
+      ['PUT', /\/revisions\/r1\/current$/, () => { revision = 1; return empty() }])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    expect(await screen.findByText('Published r2')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'History of Released' }))
+    await user.click(await screen.findByRole('button', { name: 'Make r1 current' }))
+    expect(await screen.findByText('Published r1')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Close history' }))
+    expect(screen.queryByRole('region', { name: 'Revision history of Released' })).toBeNull()
+  })
 })

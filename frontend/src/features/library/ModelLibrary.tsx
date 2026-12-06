@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
 import { useConfirm } from '../../components/ConfirmDialog'
+import { RevisionHistory } from '../revisions'
 import { DraftFiles } from '../files'
 import { ImportPanel } from '../import'
 import { fetchLabels, LabelManager, ModelLabels, type LabelRef } from '../labels'
@@ -18,6 +19,7 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   const [page, setPage] = useState(0)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [openFiles, setOpenFiles] = useState<string | null>(null)
+  const [openHistory, setOpenHistory] = useState<string | null>(null)
   const [openLabels, setOpenLabels] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -199,13 +201,13 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
   }
 
   const model = editor?.model
-  const locked = busy || loading || editor !== null || importing || openFiles !== null || openLabels !== null
+  const locked = busy || loading || editor !== null || importing || openFiles !== null || openHistory !== null || openLabels !== null
   return (
     <section aria-labelledby="library-title">
       <h2 id="library-title">Your library</h2>
       {dialog}
-      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
-      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setImporting(true) }}>Import</button>}
+      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openHistory !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}>New model</button>}
+      {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openHistory !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setImporting(true) }}>Import</button>}
       {importing && <ImportPanel refreshSession={refreshSession} close={(changed) => { setImporting(false); if (changed) void load(0) }} />}
       {editor && <ModelForm model={model} busy={busy} onSubmit={save} onCancel={() => { setEditor(null); setError('') }} />}
       {!editor && !importing && <LibraryFilters filters={filters} search={search} active={applied.current !== ''} loading={loading}
@@ -223,10 +225,12 @@ export function ModelLibrary({ refreshSession }: { refreshSession: () => Promise
       {results?.items.map((item) => (
         <ModelCard key={item.id} item={item} disabled={locked} selected={selected.has(item.id)}
           onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={openFiles === item.id}
-          onFiles={() => setOpenFiles(item.id)} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
+          onFiles={() => setOpenFiles(item.id)} onHistory={() => setOpenHistory(item.id)} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
           onOrganize={() => setOpenLabels(item.id)} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
           {openLabels === item.id && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
             tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => setOpenLabels(null)} />}
+          {openHistory === item.id && <RevisionHistory modelId={item.id} title={item.title} refreshSession={refreshSession}
+            close={() => setOpenHistory(null)} changed={() => { void reloadModel(item.id).catch(() => {}) }} />}
           {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId}
             refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }}
             published={() => { setOpenFiles(null); void load(page) }}

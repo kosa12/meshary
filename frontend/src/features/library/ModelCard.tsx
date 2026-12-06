@@ -3,13 +3,14 @@ import { LabelChips } from '../labels'
 import { ModelThumbnail } from './ModelThumbnail'
 import type { LibraryModel } from './types'
 
-export function ModelCard({ item, disabled, selected, onSelect, filesOpen, onFiles, onNewDraft, onFavorite, onOrganize, onEdit, onDelete, children }: {
+export function ModelCard({ item, disabled, selected, onSelect, filesOpen, onFiles, onHistory, onNewDraft, onFavorite, onOrganize, onEdit, onDelete, children }: {
   item: LibraryModel
   disabled: boolean
   selected: boolean
   onSelect: (selected: boolean) => void
   filesOpen: boolean
   onFiles: () => void
+  onHistory: () => void
   onNewDraft: () => void
   onFavorite: () => void
   onOrganize: () => void
@@ -35,6 +36,8 @@ export function ModelCard({ item, disabled, selected, onSelect, filesOpen, onFil
       <p>Updated <time dateTime={new Date(item.updatedAt).toISOString()}>{new Date(item.updatedAt).toLocaleDateString()}</time></p>
       <div className="model-actions">
         {item.draftId && !filesOpen && <button type="button" disabled={disabled} onClick={onFiles} aria-label={`Files for ${item.title}`}>Files</button>}
+        {item.revision !== null && <button type="button" disabled={disabled} onClick={onHistory}
+          aria-label={`History of ${item.title}`}>History</button>}
         {!item.draftId && item.revision !== null && <button type="button" disabled={disabled} onClick={onNewDraft}
           aria-label={`New draft for ${item.title}`}>New draft</button>}
         <button type="button" disabled={disabled} aria-label={`Favorite ${item.title}`} aria-pressed={item.favorite}

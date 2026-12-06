@@ -2,10 +2,12 @@ import { meshFormat, type MeshFormat } from '../viewer/meshPreview'
 import { extractionSummary } from './extractionSummary'
 import { fileKinds, type DraftFile } from './types'
 
-export function StoredFileList({ base, files, onPreview }: {
+export function StoredFileList({ base, files, onPreview, onRemove, locked }: {
   base: string
   files: DraftFile[]
   onPreview: (file: DraftFile & { format: MeshFormat }) => void
+  onRemove: (file: DraftFile) => void
+  locked: boolean
 }) {
   if (files.length === 0) return null
   return (
@@ -18,6 +20,7 @@ export function StoredFileList({ base, files, onPreview }: {
             <small>{fileKinds[file.kind]} · {file.sizeBytes.toLocaleString()} bytes</small>{' '}
             {format && <button type="button" aria-label={`Preview ${file.path}`}
               onClick={() => onPreview({ ...file, format })}>Preview</button>}
+            <button type="button" disabled={locked} aria-label={`Remove ${file.path}`} onClick={() => onRemove(file)}>Remove</button>
             <details>
               <summary>File details</summary>
               <dl className="file-details">

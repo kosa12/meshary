@@ -3,6 +3,7 @@ import { api, csrfHeader, requireSuccess } from '../../api/client'
 import { uuidV7 } from '../../lib/uuidV7'
 import type { ExtractionReport, MeshFormat } from '../viewer/meshPreview'
 import { PreviewBoundary } from '../viewer/PreviewBoundary'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { PublishForm } from './PublishForm'
 import { StoredFileList } from './StoredFileList'
 import { UploadList } from './UploadList'
@@ -29,6 +30,8 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
   const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
   const [metadataError, setMetadataError] = useState('')
   const [thumbnailBusy, setThumbnailBusy] = useState(false)
+  const [removeError, setRemoveError] = useState('')
+  const { confirm, dialog } = useConfirm()
   const [thumbnailFeedback, setThumbnailFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const controllers = useRef(new Map<string, AbortController>())
 
@@ -99,6 +102,26 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
     })))
   }
 
+  async function remove(file: DraftFile) {
+    const confirmed = await confirm({
+      title: 'Remove this file?',
+      message: `${file.path} will be removed from this draft. Published revisions keep their copy.`,
+      confirmLabel: 'Remove',
+    })
+    if (!confirmed) return
+    setRemoveError('')
+    try {
+      const headers = await csrfHeader()
+      const response = await fetch(`${base}/${file.id}`, { method: 'DELETE', headers })
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      setPreview((current) => current?.id === file.id ? null : current)
+      await load()
+    } catch (failure) {
+      setRemoveError(failure instanceof Error ? failure.message : 'Could not remove the file.')
+    }
+  }
+
   async function reportMetadata(file: DraftFile, report: ExtractionReport) {
     setMetadataError('')
     try {
@@ -167,7 +190,7 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
       {loading && <p role="status">Loading draft files…</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
       {!loading && files?.length === 0 && <p>No files in this draft.</p>}
-      {files && <StoredFileList base={base} files={files} onPreview={setPreview} />}
+      {files && <StoredFileList base={base} files={files} onPreview={setPreview} onRemove={(file) => void remove(file)} locked={running || loading} />}
       {preview && <section aria-label={`Preview of ${preview.path}`}>
         <h5 className="file-path">{preview.path}</h5>
         <button type="button" onClick={() => setPreview(null)}>Close preview</button>
@@ -187,6 +210,8 @@ export function DraftFiles({ modelId, draftId, close, refreshSession, thumbnailS
         }} />
       </label></p>
       {metadataError && <p role="alert">{metadataError}</p>}
+      {removeError && <p role="alert">{removeError}</p>}
+      {dialog}
       {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
       {thumbnailFeedback && <p role={thumbnailFeedback.error ? 'alert' : 'status'}>{thumbnailFeedback.message}</p>}
       <PublishForm modelId={modelId} draftId={draftId} disabled={running || loading || thumbnailBusy}

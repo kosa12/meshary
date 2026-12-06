@@ -3,6 +3,11 @@ package io.printory.service;
 import io.printory.exception.InvalidModelMetadataException;
 import io.printory.model.NewDraft;
 import io.printory.model.PublishedRevision;
+import io.printory.model.RevisionSummary;
+import io.printory.exception.ModelNotFoundException;
+import io.printory.exception.RevisionNotFoundException;
+import io.printory.repository.ModelRepository;
+import java.util.List;
 import io.printory.repository.RevisionRepository;
 import java.util.UUID;
 
@@ -17,6 +22,7 @@ public class Revisions {
 
     static final int MAX_CHANGELOG = 1000;
     private final RevisionRepository revisions;
+    private final ModelRepository models;
 
     public PublishedRevision publish(UUID owner, UUID model, UUID draft, String changelog) {
         var note = changelog == null || changelog.isBlank() ? null : changelog.strip();
@@ -35,5 +41,22 @@ public class Revisions {
         log.info("Draft started: model={} draft={} base={} files={} owner={}", model, draft.id(), draft.baseRevisionId(),
                 draft.fileCount(), owner);
         return draft;
+    }
+
+    public List<RevisionSummary> list(UUID owner, UUID model) {
+        if (!models.exists(owner, model)) {
+            throw new ModelNotFoundException();
+        }
+        return revisions.list(owner, model);
+    }
+
+    public void makeCurrent(UUID owner, UUID model, UUID revision) {
+        if (!models.exists(owner, model)) {
+            throw new ModelNotFoundException();
+        }
+        if (!revisions.makeCurrent(owner, model, revision)) {
+            throw new RevisionNotFoundException();
+        }
+        log.info("Current revision changed: model={} revision={} owner={}", model, revision, owner);
     }
 }

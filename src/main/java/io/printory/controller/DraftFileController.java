@@ -23,12 +23,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
@@ -95,19 +97,16 @@ class DraftFileController {
         return files.saveMetadata(principal.getId(), model, draft, file, report);
     }
 
+    @DeleteMapping("/{file}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void remove(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model, @PathVariable UUID draft,
+            @PathVariable UUID file) {
+        files.remove(principal.getId(), model, draft, file);
+    }
+
     @GetMapping("/{file}")
     void download(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model,
             @PathVariable UUID draft, @PathVariable UUID file, HttpServletResponse response) throws IOException {
-        var download = files.open(principal.getId(), model, draft, file);
-        try (var input = download.input()) {
-            var path = download.file().path();
-            var filename = path.substring(path.lastIndexOf('/') + 1);
-            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-                    ContentDisposition.attachment().filename(filename, UTF_8).build().toString());
-            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-            response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
-            response.setContentLengthLong(download.file().sizeBytes());
-            input.transferTo(response.getOutputStream());
-        }
+        FileResponses.send(files.open(principal.getId(), model, draft, file), response);
     }
 }

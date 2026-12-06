@@ -61,8 +61,9 @@ public class ModelRepository {
             sql.append(" AND EXISTS (SELECT 1 FROM model_favorites f WHERE f.model_id = m.id)");
         }
         if (filter.extensions() != null) {
-            sql.append(" AND EXISTS (SELECT 1 FROM revision_files rf JOIN revisions r ON r.id = rf.revision_id"
-                    + " WHERE rf.model_id = m.id AND r.state <> 'DISCARDED' AND (");
+            sql.append(" AND EXISTS (SELECT 1 FROM revision_files rf WHERE rf.model_id = m.id AND rf.revision_id ="
+                    + " coalesce(m.current_revision_id, (SELECT r.id FROM revisions r WHERE r.model_id = m.id AND r.state = 'DRAFT'))"
+                    + " AND (");
             for (int index = 0; index < filter.extensions().size(); index++) {
                 sql.append(index == 0 ? "" : " OR ").append("lower(rf.relative_path) LIKE ?");
                 args.add("%." + filter.extensions().get(index));
