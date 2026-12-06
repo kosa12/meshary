@@ -166,7 +166,7 @@ progress { width: 100%; max-width: 10rem; height: 0.375rem; accent-color: var(--
 .label-chips li.tag { background: none; padding-inline: var(--space-3xs); color: var(--color-muted); }
 
 /* ---------- drawer: every model panel opens here ---------- */
-.model-panel { position: fixed; inset: 0 0 0 auto; z-index: var(--z-modal); width: min(60rem, 100%); display: grid; gap: var(--space-lg); align-content: start; padding: var(--space-lg) var(--space-xl) var(--space-2xl); overflow-y: auto; overscroll-behavior: contain; background: var(--color-plate); box-shadow: 0 0 0 100vmax color-mix(in oklab, var(--color-ink) 30%, transparent), var(--shadow-lg); animation: slide-in var(--dur-long) var(--ease-out); container-type: inline-size; }
+.model-panel { color: var(--color-ink); position: fixed; inset: 0 0 0 auto; z-index: var(--z-modal); width: min(60rem, 100%); display: grid; gap: var(--space-lg); align-content: start; padding: var(--space-lg) var(--space-xl) var(--space-2xl); overflow-y: auto; overscroll-behavior: contain; background: var(--color-plate); box-shadow: 0 0 0 100vmax color-mix(in oklab, var(--color-ink) 30%, transparent), var(--shadow-lg); animation: slide-in var(--dur-long) var(--ease-out); container-type: inline-size; }
 .drawer-title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; letter-spacing: var(--tracking-display); overflow-wrap: anywhere; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: 2.25rem; }
 .panel-head h4, .panel-head h5, .panel-head h2 { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-md); font-weight: 600; }
@@ -219,7 +219,7 @@ form[aria-label="Publish revision"] p { color: var(--color-muted); font-size: va
 .swatch input::-webkit-color-swatch { border: 0; border-radius: var(--radius-pill); }
 .swatch input::-moz-color-swatch { border: 0; border-radius: var(--radius-pill); }
 .thumb-button { min-height: 2rem; }
-.mesh-canvas { position: relative; width: 100%; height: clamp(14rem, 42vh, 26rem); overflow: hidden; contain: size layout; background: var(--color-ink); }
+.mesh-canvas { position: relative; width: 100%; height: clamp(14rem, 42vh, 26rem); overflow: hidden; contain: size layout; background: var(--color-viewport); }
 .mesh-canvas > div { position: absolute; inset: 0; }
 .mesh-help { padding: var(--space-xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-xs); }
 .mesh-viewport:fullscreen { display: flex; flex-direction: column; border-radius: 0; }
@@ -260,7 +260,7 @@ fieldset.label-picker > form, .label-manager form { flex-basis: 100%; grid-templ
 fieldset.label-picker > p { flex-basis: 100%; }
 
 /* ---------- import ---------- */
-section[aria-label="Import models"] { padding: var(--space-lg); border: var(--rule-hair) solid var(--color-rule-soft); border-radius: var(--radius-lg); background: var(--color-plate); box-shadow: var(--shadow-sm); }
+section[aria-label="Import models"] { color: var(--color-ink); padding: var(--space-lg); border: var(--rule-hair) solid var(--color-rule-soft); border-radius: var(--radius-lg); background: var(--color-plate); box-shadow: var(--shadow-sm); }
 section[aria-label="Import models"] > h3 { font-size: var(--text-lg); }
 .import-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule-soft); }
 .import-row > details { grid-column: 1 / -1; font-size: var(--text-sm); }
@@ -296,7 +296,7 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .settings-section-head > div { display: grid; gap: var(--space-3xs); }
 .settings-section-head h2 { font-size: var(--text-lg); }
 .settings-section-head:not(:has(> div)) { display: grid; gap: var(--space-3xs); }
-.settings-panel { border: var(--rule-hair) solid var(--color-rule-soft); border-radius: var(--radius-lg); background: var(--color-plate); box-shadow: var(--shadow-sm); }
+.settings-panel { color: var(--color-ink); border: var(--rule-hair) solid var(--color-rule-soft); border-radius: var(--radius-lg); background: var(--color-plate); box-shadow: var(--shadow-sm); }
 .settings-panel > * + * { border-top: var(--rule-hair) solid var(--color-rule-soft); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 3.25rem; margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); }
 .settings-row span { color: var(--color-muted); }
@@ -305,6 +305,8 @@ section[aria-label="Import models"] .model-actions { display: flex; gap: var(--s
 .settings-panel > .settings-action:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .settings-action:hover:not(:disabled) { background: color-mix(in oklab, var(--color-paper) 40%, var(--color-plate)); border-color: transparent; }
 .settings-action > svg:first-child { color: var(--color-accent); }
+.settings-action small { margin-left: auto; color: var(--color-muted); font-weight: 400; }
+.settings-action small + .chevron { margin-left: 0; }
 .settings-action .chevron { margin-left: auto; color: var(--color-muted); }
 .account { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: var(--color-accent); font-weight: 650; }

@@ -67,7 +67,7 @@ class SecurityConfiguration {
                 .authorizeHttpRequests(rules -> rules
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/actuator/health",
-                                "/api/v1/setup", "/api/v1/auth/csrf", "/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png").permitAll()
+                                "/api/v1/setup", "/api/v1/auth/csrf", "/favicon.svg", "/theme.js", "/favicon-32.png", "/apple-touch-icon.png").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/setup", LOGIN).permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

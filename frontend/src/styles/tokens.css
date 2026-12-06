@@ -22,3 +22,17 @@
   --shadow-lg: 0 8px 24px rgb(55 53 62 / 0.12), 0 24px 64px rgb(55 53 62 / 0.14);
   --tracking-display: -0.01em; --display-weight: 650;
 }
+
+/* Dark theme: set on <html> by theme.js and lib/theme.ts. Raised surfaces (plate) are lighter than the page (paper). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-error: oklch(72% 0.16 27); --color-success: oklch(74% 0.13 150);
+  --color-paper: #16171b; --color-paper-2: #24262c; --color-paper-3: #30333a;
+  --color-plate: #1f2126;
+  --color-ink: #e7ebea; --color-ink-2: #c8cecf; --color-muted: #9ba4a6;
+  --color-rule: #3a3d44; --color-rule-soft: #2c2f35;
+  --color-accent: #c9adad; --color-accent-soft: #302a2b; --color-accent-ink: #16171b; --color-focus: #c9adad;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 2px 6px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.5), 0 24px 64px rgb(0 0 0 / 0.5);
+}

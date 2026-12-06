@@ -29,7 +29,7 @@ class ResponseHeadersTest extends HttpIntegrationTest {
                 assertThat(headers.firstValue("Permissions-Policy").orElseThrow()).contains("camera=()");
             }
             // The browser asks for the icons before anyone has signed in.
-            for (var icon : new String[] {"/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png"}) {
+            for (var icon : new String[] {"/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png", "/theme.js"}) {
                 assertThat(get(client, icon).statusCode()).as(icon).isEqualTo(200);
             }
             // The session starts with the CSRF token request; a Secure cookie is never sent back over plain HTTP,
