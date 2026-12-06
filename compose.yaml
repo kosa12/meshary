@@ -5,10 +5,10 @@ services:
       dockerfile: docker/Dockerfile
     image: meshary:local
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8686:8080"
     environment:
       # Set to "true" once Meshary is served over HTTPS; browsers do not send Secure cookies over plain HTTP, so keep it
-      # "false" when you open it as http://localhost:8080.
+      # "false" when you open it as http://localhost:8686.
       MESHARY_SECURE_COOKIES: "false"
       # Uncomment when Meshary sits behind a reverse proxy on a private network (see the proxy's X-Forwarded-* headers).
       # MESHARY_FORWARD_HEADERS: native
