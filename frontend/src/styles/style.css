@@ -22,6 +22,8 @@ button:active:not(:disabled) { background: var(--color-paper-2); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.primary, button[type="submit"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-plate); }
 button.primary:hover:not(:disabled), button[type="submit"]:hover:not(:disabled) { background: var(--color-ink-2); border-color: var(--color-ink-2); }
+button.accent { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+button.accent:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink)); border-color: transparent; }
 button.danger { background: var(--color-error); border-color: var(--color-error); color: var(--color-accent-ink); }
 button.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--color-error) 88%, black); border-color: transparent; }
 button.ghost { min-height: 2rem; padding: 0 var(--space-xs); border-color: transparent; background: none; color: var(--color-ink-2); font-weight: 500; }

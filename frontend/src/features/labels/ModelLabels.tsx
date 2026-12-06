@@ -90,7 +90,7 @@ export function ModelLabels({ modelId, title, collections, tags, refreshSession,
     <section aria-label={`Organize ${title}`}>
       <ModelKind kind="collections" modelId={modelId} selected={collections} refreshSession={refreshSession} changed={changed} />
       <ModelKind kind="tags" modelId={modelId} selected={tags} refreshSession={refreshSession} changed={changed} />
-      <div className="panel-foot"><button type="button" onClick={close}>Done</button></div>
+      <div className="panel-foot"><button type="button" className="accent" onClick={close}>Done</button></div>
     </section>
   )
 }
