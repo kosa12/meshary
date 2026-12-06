@@ -31,6 +31,20 @@ describe('RevisionPreview', () => {
     expect(calls.some((call) => call.method === 'PUT' && call.path.endsWith('/models/m1/thumbnail'))).toBe(true)
   })
 
+  test('lists every previewable file of the revision and switches between them', async () => {
+    installFetch(
+      ['GET', /\/revisions$/, () => revisions],
+      ['GET', /\/revisions\/r2\/files$/, () => [file('f0', 'notes.pdf'), file('f1', 'gear.stl'), file('f2', 'lid.obj')]])
+    render(<RevisionPreview {...props} />)
+    expect((await screen.findByTestId('viewer')).textContent).toContain('/files/f1')
+    const user = userEvent.setup()
+    const lid = screen.getByRole('button', { name: 'lid.obj' })
+    expect(screen.queryByRole('button', { name: 'notes.pdf' })).toBeNull()
+    await user.click(lid)
+    expect(screen.getByTestId('viewer').textContent).toContain('obj /api/v1/models/m1/revisions/r2/files/f2')
+    expect(lid.getAttribute('aria-pressed')).toBe('true')
+  })
+
   test('says so when the current revision has nothing to preview, or loading fails', async () => {
     installFetch(['GET', /\/revisions$/, () => revisions], ['GET', /\/revisions\/r2\/files$/, () => [file('f0', 'notes.pdf')]])
     const { unmount } = render(<RevisionPreview {...props} />)

@@ -391,3 +391,6 @@ section > button { justify-self: start; }
   .account-actions { grid-column: 2; justify-content: flex-start; }
   .bulk-bar.active { left: 50%; width: calc(100% - 2 * var(--space-md)); }
 }
+
+.preview-files { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.preview-files button[aria-pressed="true"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-plate); }

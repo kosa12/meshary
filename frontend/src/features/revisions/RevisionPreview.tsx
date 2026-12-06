@@ -10,7 +10,7 @@ const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
 type Target = { file: DraftFile; format: MeshFormat; url: string }
 
-/** Previews the first mesh file of a model's current published revision. */
+/** Previews the mesh files of a model's current published revision, the first one at first. */
 export function RevisionPreview({ modelId, title, close, refreshSession, thumbnailSaved }: {
   modelId: string
   title: string
@@ -18,7 +18,9 @@ export function RevisionPreview({ modelId, title, close, refreshSession, thumbna
   refreshSession: () => Promise<void>
   thumbnailSaved: (version: number) => void
 }) {
-  const [target, setTarget] = useState<Target | null>(null)
+  const [targets, setTargets] = useState<Target[]>([])
+  const [selected, setSelected] = useState(0)
+  const target = targets[selected] ?? null
   const [message, setMessage] = useState('Loading the current revision…')
   const [failed, setFailed] = useState(false)
   const [thumbnailBusy, setThumbnailBusy] = useState(false)
@@ -37,10 +39,12 @@ export function RevisionPreview({ modelId, title, close, refreshSession, thumbna
         if (filesResponse.status === 401) return await refreshSession()
         await requireSuccess(filesResponse)
         const files = await filesResponse.json() as DraftFile[]
-        const file = files.find((entry) => meshFormat(entry.path))
-        const format = file && meshFormat(file.path)
-        if (!file || !format) return setMessage('The current revision has no file that can be previewed.')
-        setTarget({ file, format, url: `${base}/${current.id}/files/${file.id}` })
+        const previewable = files.flatMap((file) => {
+          const format = meshFormat(file.path)
+          return format ? [{ file, format, url: `${base}/${current.id}/files/${file.id}` }] : []
+        })
+        if (previewable.length === 0) return setMessage('The current revision has no file that can be previewed.')
+        setTargets(previewable)
       } catch (failure) {
         if (!abort.signal.aborted) {
           setFailed(true)
@@ -80,6 +84,15 @@ export function RevisionPreview({ modelId, title, close, refreshSession, thumbna
         <h4 className="file-path">{target ? target.file.path : 'Preview'}</h4>
         <button type="button" className="close-button" aria-label="Close preview" title="Close preview" onClick={close}><X size={16} aria-hidden="true" />Close</button>
       </div>
+      {targets.length > 1 && (
+        <ul aria-label="Files that can be previewed" className="preview-files">
+          {targets.map((entry, index) => (
+            <li key={entry.file.id}>
+              <button type="button" aria-pressed={index === selected} disabled={thumbnailBusy} onClick={() => setSelected(index)}>{entry.file.path}</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {!target && <p role={failed ? 'alert' : 'status'}>{message}</p>}
       {target && failed && <p role="alert">{message}</p>}
       {target && (
