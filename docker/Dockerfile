@@ -28,7 +28,8 @@ COPY LICENSE /licenses/LICENSE
 COPY licenses/THIRD_PARTY.md /licenses/THIRD_PARTY.md
 COPY licenses /licenses/third-party
 ENV MESHARY_DATA_DIR=/data \
-    MESHARY_FILES_DIR=/files
+    MESHARY_FILES_DIR=/files \
+    MESHARY_BACKUP_DIR=/backups
 VOLUME ["/data", "/files"]
 EXPOSE 8080
 USER meshary

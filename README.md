@@ -82,34 +82,22 @@ To keep the model files on another disk, replace the second volume with a folder
 
 ### Backups
 
-An administrator sets the backup folder in **Settings → Backups** (for the example above, `/backups`) and clicks **Back up now**.
-Meshary creates the folder if it is missing and keeps its backups in a `meshary` folder inside it, so `/backups` becomes
-`/backups/meshary` and nothing else in your folder is touched. Each backup is a folder named `meshary-backup-<date>-<time>` with a consistent copy of the database, every file the library uses, the
-thumbnails and a `manifest.json`. A backup is built under a temporary name and renamed when it is complete, so an unfinished one is
-never listed. Files that did not change since the previous backup are hard-linked, so extra backups on the same disk take little
-extra space; delete an old backup folder whenever you like.
+In Docker the backup folder is already set to `/backups` (`MESHARY_BACKUP_DIR`). An administrator can use **Settings → Backups** to
+choose another folder, click **Back up now**, or restore. Each backup is a folder `meshary-backup-<date>-<time>` inside a `meshary`
+folder, holding the database, every file the library uses, the thumbnails and a `manifest.json`. Unchanged files are hard-linked to
+the previous backup, so extra backups cost little space. Delete old backup folders whenever you like.
 
-Backups can run by themselves. In **Settings → Backups → Schedule and retention**, switch on **Back up automatically** and enter a
-cron expression: minute, hour, day of month, month, day of week. For example `0 3 * * *` is every day at 03:00, `30 2 * * 0` every
-Sunday at 02:30, and `@daily` is midnight. Scheduled backups are off until you turn them on. Times use the server's time zone, which is
-UTC in Docker unless you set the `TZ` environment variable (for example `TZ: Europe/Budapest`). Backups must be at least 15 minutes
-apart, and a run missed while Meshary was stopped is not made up. **Keep the newest** deletes older complete backups after each new
-one (leave it empty to keep everything); a backup that had to leave files out never deletes older ones.
-
-A backup on the same disk as your data does not protect you from that disk failing. Replace the `meshary-backups` volume with a folder
-on another disk, for example `/mnt/backup-disk/meshary:/backups`, which must exist and be writable by user id **10001**.
-
-To restore, open **Settings → Backups**, click **Restore…** next to a backup and type `RESTORE`. Meshary first checks the whole backup:
-its manifest, the database's integrity, that it is not from a newer Meshary, and the size and SHA-256 of every stored file. If anything
-is wrong it says so and changes nothing. If the backup is sound, Meshary **stops itself**, and the restore is applied when it starts again
-(Docker's `restart: unless-stopped` does that by itself; otherwise start it yourself). Everything added since the backup disappears from the
-library and everyone is signed out. Nothing is deleted: the database and thumbnails that were replaced are moved to
-`restore-previous/<date>-<time>/` inside the data volume, and stored files are only ever added. Delete `restore-previous` by hand when you are
-happy. After the restart, Settings → Backups says how the restore ended.
-
-Restoring needs the backup to be in the folder that is currently set. To restore onto a new machine, set up Meshary there, put your
-backup folders inside a `meshary` folder on that machine, choose its parent in Settings → Backups, and restore. Before the first restore on a brand-new install, create the
-administrator account so you can sign in; it is replaced by the accounts in the backup.
+- **Schedule (off by default):** under **Schedule and retention**, enter a cron expression such as `0 3 * * *` (daily at 03:00).
+  Times use the server's time zone; set `TZ` in Docker. Backups must be 15 minutes apart, and missed runs are not made up.
+  **Keep the newest** removes older backups after each new one (empty keeps all).
+- **Another disk:** a backup on the same disk does not survive that disk failing. Bind-mount a folder on another disk to
+  `/backups`, for example `/mnt/backup-disk/meshary:/backups`; it must exist and be writable by user id **10001**.
+- **Restore:** click **Restore…** next to a backup and type `RESTORE`. Meshary checks the whole backup first and changes nothing if
+  anything is wrong. Otherwise it stops, and Docker's `restart: unless-stopped` starts it again with the backup applied. Everything
+  added since the backup is gone and everyone is signed out. The replaced database and thumbnails are kept in
+  `restore-previous/` in the data volume (delete it when you are happy); stored files are never deleted.
+- **New machine:** install Meshary, create the administrator, put your backup folders in a `meshary` folder, choose its parent in
+  Settings → Backups, and restore.
 
 ### Behind a proxy, a tunnel or Tailscale
 
@@ -140,6 +128,7 @@ Set these as environment variables.
 |---|---|---|
 | `MESHARY_DATA_DIR` | `/data` | Database, thumbnails and lock file. Only one Meshary may use a directory at a time. |
 | `MESHARY_FILES_DIR` | `<data dir>/models` | Where uploaded files are stored. Must be an absolute path to an existing, writable directory, or Meshary refuses to start. |
+| `MESHARY_BACKUP_DIR` | none (`/backups` in Docker) | Backup folder used until an administrator chooses another in Settings. |
 | `MESHARY_SECURE_COOKIES` | `false` | Send cookies only over HTTPS. |
 | `MESHARY_FORWARD_HEADERS` | `none` | `native` trusts `X-Forwarded-*` headers from proxies on private addresses. |
 | `MESHARY_MAX_BLOB_BYTES` | `268435456` | Largest single upload (256 MiB). Administrators can lower it in Settings, never raise it. |

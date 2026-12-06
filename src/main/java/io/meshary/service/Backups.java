@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -72,16 +73,31 @@ public class Backups {
         thread.setDaemon(true);
         return thread;
     });
+    private final String defaultDirectory;
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile @Nullable Outcome last;
 
     public Backups(SettingsRepository settings, DSLContext database, BlobStore blobs, ObjectProvider<BuildProperties> build,
-            @Value("${meshary.data-dir}") String dataDirectory) throws IOException {
+            @Value("${meshary.data-dir}") String dataDirectory, @Value("${meshary.backup-dir:}") String defaultDirectory) throws IOException {
+        this.defaultDirectory = defaultDirectory.trim();
         this.settings = settings;
         this.database = database;
         this.blobs = blobs;
         this.build = build;
         this.dataDirectory = Path.of(dataDirectory).toRealPath();
+    }
+
+    /** The administrator's folder, or else the one the deployment offers (the Docker image sets /backups), created on first use. */
+    private Optional<String> chosen() {
+        var saved = settings.find(SETTING);
+        if (saved.isPresent() || defaultDirectory.isBlank()) {
+            return saved;
+        }
+        try {
+            return Optional.of(validate(defaultDirectory, true).toString());
+        } catch (InvalidBackupDirectoryException unusable) {
+            return Optional.empty();
+        }
     }
 
     @PreDestroy
@@ -90,7 +106,7 @@ public class Backups {
     }
 
     public BackupStatus status() {
-        var chosen = settings.find(SETTING).orElse(null);
+        var chosen = chosen().orElse(null);
         if (chosen == null) {
             return new BackupStatus(null, null, running.get(), last, List.of(), null, null, null);
         }
@@ -115,7 +131,7 @@ public class Backups {
     }
 
     public void start(UUID actor) {
-        var chosen = settings.find(SETTING).orElseThrow(BackupNotConfiguredException::new);
+        var chosen = chosen().orElseThrow(BackupNotConfiguredException::new);
         var root = validate(chosen, false);
         if (!running.compareAndSet(false, true)) {
             throw new BackupRunningException();
@@ -128,7 +144,7 @@ public class Backups {
     boolean startScheduled() {
         Path root;
         try {
-            root = validate(settings.find(SETTING).orElseThrow(BackupNotConfiguredException::new), false);
+            root = validate(chosen().orElseThrow(BackupNotConfiguredException::new), false);
         } catch (InvalidBackupDirectoryException | BackupNotConfiguredException problem) {
             last = new Outcome(Instant.now().toString(), false, "The scheduled backup could not start: " + problem.getMessage());
             log.warn("Scheduled backup could not start: {}", problem.getMessage());
@@ -321,7 +337,7 @@ public class Backups {
 
     /** The validated backup folder; throws when none is set or it is unusable. */
     Path root() {
-        return validate(settings.find(SETTING).orElseThrow(BackupNotConfiguredException::new), false);
+        return validate(chosen().orElseThrow(BackupNotConfiguredException::new), false);
     }
 
     /** Backups and restores never overlap; true when the caller now holds the right to run one. */
