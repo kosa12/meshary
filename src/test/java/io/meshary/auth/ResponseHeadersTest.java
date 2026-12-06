@@ -28,6 +28,9 @@ class ResponseHeadersTest extends HttpIntegrationTest {
                 assertThat(headers.firstValue("Referrer-Policy")).contains("no-referrer");
                 assertThat(headers.firstValue("Permissions-Policy").orElseThrow()).contains("camera=()");
             }
+            // Only the STEP converter's worker may evaluate strings (occt-import-js builds functions with new Function).
+            assertThat(get(client, "/assets/mesh.worker-abc123.js").headers().firstValue("Content-Security-Policy")
+                    .orElseThrow()).contains("'unsafe-eval'", "'wasm-unsafe-eval'", "frame-ancestors 'none'");
             // The browser asks for the icons before anyone has signed in.
             for (var icon : new String[] {"/favicon.svg", "/favicon-32.png", "/apple-touch-icon.png", "/theme.js"}) {
                 assertThat(get(client, icon).statusCode()).as(icon).isEqualTo(200);

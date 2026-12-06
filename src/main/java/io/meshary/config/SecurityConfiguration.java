@@ -47,6 +47,11 @@ class SecurityConfiguration {
             + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; "
             + "worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
             + "frame-ancestors 'none'";
+    // The STEP converter (occt-import-js) builds functions with new Function(), so its worker script, and only that
+    // script, may also evaluate strings. The worker has no DOM access, and the page itself keeps the strict policy above.
+    private static final String WORKER_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
+            "script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
+    private static final java.util.regex.Pattern MESH_WORKER = java.util.regex.Pattern.compile("/assets/mesh\\.worker-[\\w-]+\\.js");
     private static final String PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
     private static final String DRAFT_UPLOAD = "/api/v1/models/{model}/drafts/{draft}/files/{file}";
 
@@ -66,7 +71,9 @@ class SecurityConfiguration {
         return http
                 .csrf(csrf -> csrf.csrfTokenRequestHandler(draftUploadCsrf()))
                 .headers(headers -> headers
-                        .contentSecurityPolicy(policy -> policy.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .addHeaderWriter((request, response) -> response.setHeader("Content-Security-Policy",
+                                MESH_WORKER.matcher(request.getRequestURI()).matches()
+                                        ? WORKER_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY))
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
                         .permissionsPolicyHeader(permissions -> permissions.policy(PERMISSIONS_POLICY)))
                 .authorizeHttpRequests(rules -> rules
