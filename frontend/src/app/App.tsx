@@ -1,7 +1,7 @@
 import { Toast } from '../components/Toast'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MESH_COLOR, MeshColorContext } from '../lib/meshColor'
-import { Boxes, DatabaseBackup, HardDrive, Info, LogOut, Palette, Settings, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, DatabaseBackup, HardDrive, Info, LogOut, Menu, Palette, Settings, X, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { AccountSettings } from '../features/accounts'
 import { Logo } from '../components/Logo'
 import { UploadSettings } from '../features/admin/UploadSettings'
@@ -18,6 +18,36 @@ export function AuthApp() {
   const { screen, user, busy, error, clearError, refresh, submit, signOut } = useSession()
   const [view, setView] = useState<View>('library')
   const [collectionsSlot, setCollectionsSlot] = useState<HTMLElement | null>(null)
+  // The phone layout folds the sidebar into a menu behind a button; on wider screens the menu is always shown.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuClose = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!menuOpen) return
+    menuClose.current?.focus()
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false) }
+    // The page behind the open menu is inert; widening past the phone layout must not leave it that way.
+    const wide = window.matchMedia?.('(min-width: 52.0625rem)')
+    const resized = () => { if (wide?.matches) setMenuOpen(false) }
+    document.addEventListener('keydown', close)
+    wide?.addEventListener('change', resized)
+    return () => {
+      document.removeEventListener('keydown', close)
+      wide?.removeEventListener('change', resized)
+    }
+  }, [menuOpen])
+  // The collection list is rendered into the sidebar by the library (a portal), so its clicks are caught on the DOM element.
+  useEffect(() => {
+    if (!collectionsSlot) return
+    const close = (event: MouseEvent) => { if ((event.target as Element).closest('button')) setMenuOpen(false) }
+    collectionsSlot.addEventListener('click', close)
+    return () => collectionsSlot.removeEventListener('click', close)
+  }, [collectionsSlot])
+  const go = (next: View) => { setView(next); setMenuOpen(false) }
+  const goToSection = (id: string) => {
+    go('settings')
+    // The settings page is shown on the next paint; scroll after it is visible.
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
   const setup = screen === 'setup'
   if (screen === 'signed-in' && user) {
     const items: Array<{ id: View; label: string; Icon: LucideIcon }> = [
@@ -36,25 +66,46 @@ export function AuthApp() {
     return (
       <MeshColorContext.Provider value={user.meshColor ?? DEFAULT_MESH_COLOR}>
       <div className="shell">
-        <aside className="sidebar">
+        <aside className="sidebar" data-menu={menuOpen ? 'open' : undefined}>
           <h1 className="wordmark"><Logo />Meshary</h1>
+          <button type="button" className="icon-button menu-toggle" aria-expanded={menuOpen} aria-controls="main-menu"
+            aria-label="Open menu" onClick={() => setMenuOpen(true)}>
+            <Menu size={20} aria-hidden="true" />
+          </button>
+          {menuOpen && <div className="menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
+          {/* On phones a drawer from the right, like the edit sheets; on wider screens its contents are the sidebar itself. */}
+          <div className="sidebar-menu" id="main-menu" role={menuOpen ? 'dialog' : undefined} aria-modal={menuOpen || undefined} aria-label={menuOpen ? 'Menu' : undefined}>
+          <div className="panel-head menu-head">
+            <h2>Menu</h2>
+            <button ref={menuClose} type="button" className="close-button" aria-label="Close menu" title="Close" onClick={() => setMenuOpen(false)}>
+              <X size={16} aria-hidden="true" />Close
+            </button>
+          </div>
           <nav aria-label="Main">
             {items.map(({ id, label, Icon }) => (
-              <button key={id} type="button" className="nav-item" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
-                <Icon size={18} aria-hidden="true" />{label}
+              <button key={id} type="button" className="nav-item" aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>
+                <Icon size={18} aria-hidden="true" /><span className="nav-text">{label}</span>
               </button>
             ))}
           </nav>
           <div className="sidebar-collections" ref={setCollectionsSlot} />
           <div className="whoami">
-            <button type="button" className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => setView('settings')}>
-              <Settings size={18} aria-hidden="true" />Settings
+            <button type="button" className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+              <Settings size={18} aria-hidden="true" /><span className="nav-text">Settings</span>
             </button>
+            {user.role === 'ADMIN' && (
+              <nav className="menu-sections" aria-label="Settings sections in the menu">
+                {sections.map(({ id, label, Icon }) => (
+                  <button key={id} type="button" className="nav-item" onClick={() => goToSection(id)}><Icon size={16} aria-hidden="true" />{label}</button>
+                ))}
+              </nav>
+            )}
             <span>Signed in as <strong>{user.username}</strong>.</span>
-            <button type="button" className="nav-item" onClick={signOut} disabled={busy}><LogOut size={18} aria-hidden="true" />Sign out</button>
+            <button type="button" className="nav-item" onClick={signOut} disabled={busy}><LogOut size={18} aria-hidden="true" /><span className="nav-text">Sign out</span></button>
+          </div>
           </div>
         </aside>
-        <main className="page">
+        <main className="page" inert={menuOpen}>
           <div hidden={view !== 'library'}><ModelLibrary refreshSession={refresh} collectionsSlot={collectionsSlot} showLibrary={() => setView('library')} /></div>
           <div className="settings" hidden={view !== 'settings'}>
             <header className="settings-header">

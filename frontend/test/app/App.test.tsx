@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthApp } from '../../src/app/App'
 import { empty, installFetch, json, page, problem } from '../support/fakeApi'
@@ -78,6 +78,39 @@ describe('AuthApp', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Storage overview' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Manage accounts' })).toBeTruthy()
+  })
+
+  test('opens the phone menu, goes to a settings section and closes the menu', async () => {
+    installFetch(['GET', /\/me$/, () => owner], ...libraryRoutes)
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    await screen.findByRole('heading', { name: 'Your library' })
+    const toggle = screen.getByRole('button', { name: 'Open menu' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close menu' }))
+    expect(document.querySelector('main')!.hasAttribute('inert')).toBe(true)
+    await user.keyboard('{Escape}')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('main')!.hasAttribute('inert')).toBe(false)
+    await user.click(toggle)
+    const menu = within(screen.getByRole('navigation', { name: 'Settings sections in the menu' }))
+    await user.click(menu.getByRole('button', { name: 'Storage' }))
+    expect(screen.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('heading', { name: 'Storage overview' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Settings' }).closest('[hidden]')).toBeNull()
+  })
+
+  test('lists collections in the phone menu and closes it when one is chosen', async () => {
+    installFetch(['GET', /\/me$/, () => owner], ...libraryRoutes.filter(([, path]) => !String(path).includes('collections')),
+      ['GET', /\/collections$/, () => [{ id: 'c1', name: 'Shelf', modelCount: 2 }]], ['GET', /\/tags$/, () => []])
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    await screen.findByRole('heading', { name: 'Your library' })
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(within(await screen.findByRole('navigation', { name: 'Collections' })).getByRole('button', { name: /Shelf/ }))
+    expect(screen.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   test('says Meshary is unavailable and recovers on retry', async () => {
