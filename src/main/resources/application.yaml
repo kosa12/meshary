@@ -22,6 +22,11 @@ logging:
     correlation: "[%X{request:-}] "
 
 server:
+  # Static files only: compressing API responses that hold a secret (the CSRF token) next to user input invites BREACH.
+  compression:
+    enabled: true
+    mime-types: application/wasm,text/javascript,application/javascript,text/css,image/svg+xml
+    min-response-size: 2KB
   # `native` makes Tomcat read X-Forwarded-* from reverse proxies on private addresses only; keep `none` without a proxy.
   forward-headers-strategy: ${MESHARY_FORWARD_HEADERS:none}
   servlet:
