@@ -1,4 +1,4 @@
-import { Eraser, RefreshCw } from 'lucide-react'
+import { ChevronRight, Eraser, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
 import { Toast } from '../../components/Toast'
@@ -76,15 +76,11 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
           <h2 id="admin-overview-title">Storage overview</h2>
           <p>How much this Meshary stores, and the space left on its disk. Cleaning up removes stored files that no model uses any more and were last used over an hour ago; it also runs daily.</p>
         </div>
-        <div className="toolbar">
-          <button type="button" disabled={cleaning} onClick={() => void cleanUp()}><Eraser size={16} aria-hidden="true" />Clean up unused files</button>
-          <button type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" />{error ? 'Retry' : 'Refresh overview'}</button>
-        </div>
       </header>
       {loading && <p role="status">Loading storage overview…</p>}
       {error && <p role="alert">{error}</p>}
-      {overview && library && (
-        <div className="settings-panel">
+      <div className="settings-panel">
+        {overview && library && (
           <dl className="storage-overview">
             <dt>Database</dt><dd>{overview.databaseStatus === 'UP' ? 'Connected' : overview.databaseStatus}</dd>
             <dt>Usable disk space</dt><dd>{overview.usableDiskBytes === null ? 'Unavailable' : formatBytes(overview.usableDiskBytes)}</dd>
@@ -96,8 +92,14 @@ export function AdminOverview({ refreshSession }: { refreshSession: () => Promis
             <dt>Stored original bytes</dt><dd>{formatBytes(library.storedOriginalBytes)}</dd>
             <dt>Unavailable originals</dt><dd>{library.unavailableOriginals.toLocaleString()}</dd>
           </dl>
-        </div>
-      )}
+        )}
+        <button type="button" className="settings-action" disabled={cleaning} onClick={() => void cleanUp()}>
+          <Eraser size={16} aria-hidden="true" />Clean up unused files<ChevronRight size={16} aria-hidden="true" className="chevron" />
+        </button>
+        <button type="button" className="settings-action" disabled={loading} onClick={() => void load()}>
+          <RefreshCw size={16} aria-hidden="true" />{error ? 'Retry' : 'Refresh overview'}<ChevronRight size={16} aria-hidden="true" className="chevron" />
+        </button>
+      </div>
       {feedback && <Toast tone={feedback.error ? 'error' : 'success'} onClose={() => setFeedback(null)}>{feedback.message}</Toast>}
     </section>
   )

@@ -116,7 +116,7 @@ export function AccountSettings({ user, refreshSession }: Props) {
                 </div>
                 <div className="account-actions">
                   <button type="button" className="ghost" aria-label={`Edit ${account.username}`} onClick={() => setPanel(account)}>
-                    <Pencil size={14} aria-hidden="true" />Edit
+                    <Pencil size={14} aria-hidden="true" /><span className="account-edit-text">Edit</span>
                   </button>
                   {account.id !== user.id && (
                     <form onSubmit={submit(`/admin/accounts/${account.id}/enabled`, account.enabled ? 'Account disabled.' : 'Account enabled.', 'enabled')}>
