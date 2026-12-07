@@ -1,7 +1,7 @@
 import { Mesh } from 'three'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
-import { checkPreviewSize, MAX_SOURCE_TRIANGLES, MAX_TRIANGLES, SIMPLIFIED_TRIANGLES, TRIANGLE_LIMIT_MESSAGE, type MeshData, type ParsedFormat, type ThreeMfInfo } from './meshPreview'
+import { checkPreviewSize, MAX_SOURCE_TRIANGLES, MAX_TRIANGLES, SIMPLIFIED_TRIANGLES, TRIANGLE_LIMIT_MESSAGE, type MeshData, type ParsedFormat, type Plate, type ThreeMfInfo } from './meshPreview'
 import { simplifyMesh } from './simplifyMesh'
 import { parseThreeMf } from './threeMf'
 
@@ -155,11 +155,48 @@ export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'
     positions[i] = (2 * (original[i] - min[axis]) - dimensions[axis]) / scale
   }
   if (!hasSurface(positions)) throw new Error('The mesh contains no triangles with a surface.')
-  const simplified = triangles > MAX_TRIANGLES ? simplifyMesh(positions, SIMPLIFIED_TRIANGLES, colors) : { positions, colors }
+  const plates = threeMf?.plates ?? []
+  const simplified = triangles <= MAX_TRIANGLES ? { positions, colors, plates }
+    : plates.length > 0 ? simplifyByPlate(positions, colors, plates) : { ...simplifyMesh(positions, SIMPLIFIED_TRIANGLES, colors), plates }
   const shown = simplified.positions
   if (shown.length === 0) throw new Error('The mesh is too fine to simplify for a preview.')
   return {
     positions: shown, colors: simplified.colors, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
-    simplifiedTo: shown === positions ? undefined : shown.length / 9, unit, threeMf,
+    simplifiedTo: shown === positions ? undefined : shown.length / 9, unit, threeMf: threeMf && { ...threeMf, plates: simplified.plates },
+  }
+}
+
+/** Simplifies each plate on its own, so every plate stays one run of triangles; the triangles on no plate follow. */
+function simplifyByPlate(positions: Float32Array<ArrayBuffer>, colors: Float32Array<ArrayBuffer> | undefined, plates: Plate[]) {
+  const total = positions.length / 9
+  const end = plates.reduce((last, plate) => Math.max(last, plate.start + plate.count), 0)
+  const runs = [...plates, { start: end, count: total - end }].map(({ start, count }) => {
+    const target = Math.max(12, Math.floor(SIMPLIFIED_TRIANGLES * count / total))
+    return simplifyMesh(positions.slice(start * 9, (start + count) * 9), target, colors?.slice(start * 9, (start + count) * 9))
+  })
+  const length = runs.reduce((sum, run) => sum + run.positions.length, 0)
+  const joined = new Float32Array(length)
+  const joinedColors = colors && new Float32Array(length)
+  let at = 0
+  const moved = runs.map((run) => {
+    joined.set(run.positions, at)
+    if (joinedColors && run.colors) joinedColors.set(run.colors, at)
+    const start = at / 9
+    at += run.positions.length
+    return { start, count: run.positions.length / 9 }
+  })
+  return { positions: joined, colors: joinedColors, plates: plates.map((plate, i) => ({ ...plate, ...moved[i] })) }
+}
+
+/** One plate of a slicer project as its own mesh: framed on its own, with its own size in millimeters. */
+export function plateMesh(mesh: MeshData, plate: Plate): MeshData {
+  const from = plate.start * 9
+  const to = (plate.start + plate.count) * 9
+  const part = normalizeMesh(mesh.positions.slice(from, to), mesh.unit, undefined, mesh.colors?.slice(from, to))
+  // Positions span [-1, 1] over the whole file's largest side, so a length of 2 is that side in millimeters.
+  const millimeters = Math.max(...mesh.dimensions) / 2
+  return {
+    ...part, dimensions: part.dimensions.map((value) => value * millimeters) as MeshData['dimensions'],
+    triangles: plate.triangles, simplifiedTo: mesh.simplifiedTo === undefined ? undefined : plate.count,
   }
 }

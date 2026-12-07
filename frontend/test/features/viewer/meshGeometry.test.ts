@@ -105,6 +105,31 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(small.triangles).toBe(1000)
   })
 
+  test('simplifies a slicer project plate by plate, so each plate stays one run of triangles', () => {
+    const side = 740
+    const grid = new Float32Array(side * side * 18)
+    let at = 0
+    const point = (x: number, y: number) => { grid[at++] = x; grid[at++] = y; grid[at++] = Math.sin(x / 40) }
+    for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) {
+      point(x, y); point(x + 1, y); point(x, y + 1)
+      point(x + 1, y); point(x + 1, y + 1); point(x, y + 1)
+    }
+    const half = side * side
+    const plate = (id: number, start: number) => ({ id, name: null, image: null, start, count: half, triangles: half })
+    const info = { application: null, title: null, designer: null, license: null, objects: 2, slicer: null, thumbnail: null, plates: [plate(1, 0), plate(2, half)] }
+    const mesh = normalizeMesh(grid, 'mm', info)
+    const [first, second] = mesh.threeMf!.plates
+    expect(mesh.simplifiedTo!).toBeLessThanOrEqual(SIMPLIFIED_TRIANGLES)
+    expect(first.start).toBe(0)
+    expect(second.start).toBe(first.count)
+    expect(first.count + second.count).toBe(mesh.simplifiedTo!)
+    expect(first.triangles).toBe(half)
+    // The first plate is the left half of the grid (x up to 370 of 740), the second the right half.
+    const xs = (from: number, count: number) => Array.from(mesh.positions.slice(from * 9, (from + count) * 9)).filter((_, i) => i % 3 === 0)
+    expect(Math.max(...xs(first.start, first.count))).toBeLessThanOrEqual(0.01)
+    expect(Math.min(...xs(second.start, second.count))).toBeGreaterThanOrEqual(-0.01)
+  })
+
   test('keeps the colors with their vertices when simplifying', () => {
     const side = 740
     const grid = new Float32Array(side * side * 18)

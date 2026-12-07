@@ -43,7 +43,8 @@ self.onmessage = async (event: MessageEvent<MeshRequest>) => {
     } else {
       mesh = parseMesh(format, data)
     }
-    reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.colors ? [mesh.colors.buffer] : []), ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : [])])
+    reply({ type: 'ready', mesh }, [mesh.positions.buffer, ...(mesh.colors ? [mesh.colors.buffer] : []), ...(mesh.threeMf?.thumbnail ? [mesh.threeMf.thumbnail.buffer] : []),
+      ...(mesh.threeMf?.plates.flatMap((plate) => plate.image ? [plate.image.buffer] : []) ?? [])])
   } catch (failure) {
     reply({ type: 'failed', message: failure instanceof Error ? failure.message : 'The mesh could not be loaded.' })
   }
