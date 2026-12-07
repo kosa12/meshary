@@ -2,10 +2,12 @@ import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from './renderThumbnail'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { MeshColorContext } from '../../lib/meshColor'
 import { Canvas, useThree } from '@react-three/fiber'
-import { Camera, Focus, Maximize, RotateCcw } from 'lucide-react'
+import { Camera, Focus, ImageIcon, Layers, Maximize, RotateCcw } from 'lucide-react'
 import { OrbitControls } from '@react-three/drei'
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, PerspectiveCamera, SRGBColorSpace, Vector3 } from 'three'
-import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type ThreeMfInfo } from './meshPreview'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, SRGBColorSpace, Vector3 } from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type Plate, type ThreeMfInfo } from './meshPreview'
+import { plateMesh } from './meshGeometry'
 import { cacheMesh, cachedMesh } from './meshCache'
 
 type ViewRequest = { reset: boolean }
@@ -13,6 +15,15 @@ type DisplayOptions = { color: string; wireframe: boolean; grid: boolean; axes: 
 /** The last mesh stays on screen while the next file loads, so the 3D canvas is kept and only the model changes. */
 type LoadState = { mesh: MeshData | null; status: string | null; error: string | null }
 type SaveThumbnail = (image: Blob) => Promise<void>
+
+// Colors are drawn between charcoal and light grey, as slicers draw filament: black keeps its shape against the dark
+// viewer, and white keeps its shading instead of turning into a flat white shape.
+const shade = (value: number) => 0.3 + value * 0.58
+
+function shown(color: string) {
+  const picked = new Color(color).convertLinearToSRGB()
+  return new Color().setRGB(shade(picked.r), shade(picked.g), shade(picked.b), SRGBColorSpace)
+}
 
 function MeshScene({ mesh, options, view, capture }: {
   mesh: MeshData
@@ -34,8 +45,8 @@ function MeshScene({ mesh, options, view, capture }: {
   // The file's colors are sRGB; parts it gives no color for use the color chosen in the viewer.
   const colorAttribute = useMemo(() => {
     if (!fileColors || !mesh.colors) return null
-    const fallback = new Color(options.color)
-    const linear = Array.from({ length: 256 }, (_, step) => new Color().setRGB(step / 255, step / 255, step / 255, SRGBColorSpace).r)
+    const fallback = shown(options.color)
+    const linear = Array.from({ length: 256 }, (_, step) => new Color().setRGB(shade(step / 255), 0, 0, SRGBColorSpace).r)
     const result = new Float32Array(mesh.colors.length)
     for (let i = 0; i < result.length; i += 3) {
       if (mesh.colors[i] < 0) {
@@ -77,6 +88,20 @@ function MeshScene({ mesh, options, view, capture }: {
     }
     return () => { capture.current = null }
   }, [camera, capture, gl, scene])
+  // A generated studio room lights the model from every side: soft shading on white parts, highlights on dark ones.
+  useEffect(() => {
+    const generator = new PMREMGenerator(gl)
+    const room = new RoomEnvironment()
+    const environment = generator.fromScene(room, 0.04).texture
+    scene.environment = environment
+    scene.environmentIntensity = 0.55
+    return () => {
+      scene.environment = null
+      environment.dispose()
+      room.dispose()
+      generator.dispose()
+    }
+  }, [gl, scene])
   useEffect(() => {
     const orbit = controls.current
     orbit?.listenToKeyEvents(gl.domElement)
@@ -96,12 +121,12 @@ function MeshScene({ mesh, options, view, capture }: {
 
   return (
     <>
-      <ambientLight intensity={0.85} />
-      <directionalLight position={[3, -4, 5]} intensity={2} />
-      <directionalLight position={[-3, 2, 1]} intensity={0.8} />
+      <directionalLight position={[3, -4, 4.5]} intensity={1.3} />
+      {/* A soft fill from the other side, so faces turned away from the key light are not lost on dark parts. */}
+      <directionalLight position={[-4, -3, 1.5]} intensity={0.6} />
       <mesh geometry={geometry}>
-        <meshStandardMaterial key={fileColors ? 'file' : 'plain'} color={fileColors ? '#ffffff' : options.color} vertexColors={fileColors}
-          wireframe={options.wireframe} side={DoubleSide} />
+        <meshStandardMaterial key={fileColors ? 'file' : 'plain'} color={fileColors ? '#ffffff' : shown(options.color)} vertexColors={fileColors}
+          wireframe={options.wireframe} side={DoubleSide} roughness={0.45} metalness={0} />
       </mesh>
       {options.grid && <gridHelper args={[5, 10, '#657782', '#344451']} rotation={[Math.PI / 2, 0, 0]}
         position={[0, 0, -mesh.dimensions[2] / Math.max(...mesh.dimensions)]} />}
@@ -186,7 +211,7 @@ function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {
       {fullscreenError && <p role="alert">{fullscreenError}</p>}
       {captureError && <p role="alert">{captureError}</p>}
       <div className="mesh-canvas">
-        <Canvas frameloop="demand" dpr={[1, 2]}
+        <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 0.9 }}
           camera={{ position: [3, -4, 3], up: [0, 0, 1], fov: 45, near: 0.01, far: 300 }}
           onCreated={({ gl }) => {
             gl.domElement.tabIndex = 0
@@ -234,6 +259,80 @@ function ThreeMfDetails({ info, onThumbnail, thumbnailBusy }: {
       {info.thumbnail && <button type="button" disabled={thumbnailBusy}
         onClick={() => void onThumbnail(new Blob([info.thumbnail!], { type: 'image/png' }))}>Use embedded thumbnail</button>}
     </>
+  )
+}
+
+function PlatePicker({ plates, selected, onSelect, onThumbnail, thumbnailBusy }: {
+  plates: Plate[]
+  selected: number | null
+  onSelect: (index: number | null) => void
+  onThumbnail: SaveThumbnail
+  thumbnailBusy: boolean
+}) {
+  const [urls, setUrls] = useState<(string | null)[]>([])
+  useEffect(() => {
+    const made = plates.map((plate) => plate.image && URL.createObjectURL(new Blob([plate.image], { type: 'image/png' })))
+    setUrls(made)
+    return () => made.forEach((url) => url && URL.revokeObjectURL(url))
+  }, [plates])
+  const image = selected === null ? null : plates[selected].image
+  const strip = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null)
+  // A mouse wheel scrolls the strip sideways while it can still move that way; at either end the page scrolls instead.
+  useEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaX !== 0 || event.deltaY === 0 || event.ctrlKey) return
+      const room = event.deltaY < 0 ? element.scrollLeft > 0 : element.scrollLeft + element.clientWidth < element.scrollWidth - 1
+      if (!room) return
+      event.preventDefault()
+      element.scrollLeft += event.deltaY
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [])
+  return (
+    <div className="plates">
+      {/* Mouse drag scrolls the strip; touch and trackpads scroll it natively. A drag does not choose the plate it ends on. */}
+      <div ref={strip} className="plate-picker" role="group" aria-label="Plates"
+        onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' && event.button === 0) drag.current = { x: event.clientX, left: event.currentTarget.scrollLeft, moved: false }
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current
+          if (!start) return
+          if (!start.moved && Math.abs(event.clientX - start.x) > 4) {
+            start.moved = true
+            event.currentTarget.setPointerCapture(event.pointerId)
+            event.currentTarget.dataset.dragging = ''
+          }
+          if (start.moved) event.currentTarget.scrollLeft = start.left - (event.clientX - start.x)
+        }}
+        onPointerUp={(event) => {
+          delete event.currentTarget.dataset.dragging
+          // The click that follows a drag arrives straight after this; clear the drag after it, even if none comes.
+          setTimeout(() => { drag.current = null })
+        }}
+        onPointerCancel={(event) => { delete event.currentTarget.dataset.dragging; drag.current = null }}
+        onClickCapture={(event) => {
+          if (drag.current?.moved) {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          drag.current = null
+        }}>
+        <button type="button" className="plate" aria-pressed={selected === null} onClick={() => onSelect(null)}>
+          <span className="plate-image"><Layers size={20} aria-hidden="true" /></span>All plates</button>
+        {plates.map((plate, at) => (
+          <button key={plate.id} type="button" className="plate" aria-pressed={selected === at} onClick={() => onSelect(at)}>
+            <span className="plate-image">{urls[at] ? <img src={urls[at]!} alt="" /> : plate.id}</span>{plate.name ?? `Plate ${plate.id}`}
+          </button>
+        ))}
+      </div>
+      {image && <button type="button" className="thumb-button" disabled={thumbnailBusy}
+        onClick={() => void onThumbnail(new Blob([image], { type: 'image/png' }))}><ImageIcon size={16} aria-hidden="true" />Use plate picture as thumbnail</button>}
+    </div>
   )
 }
 
@@ -292,18 +391,32 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
   }, [url, sizeBytes, format])
 
   const { mesh, status, error } = state
+  const plates = mesh?.threeMf?.plates ?? []
+  // The chosen plate belongs to the mesh it was chosen on; another file starts on all plates.
+  const [choice, setChoice] = useState<{ mesh: MeshData; index: number } | null>(null)
+  const plate = choice && choice.mesh === mesh ? choice.index : null
+  const shown = useMemo(() => {
+    if (!mesh || plate === null) return mesh
+    try {
+      return plateMesh(mesh, mesh.threeMf!.plates[plate])
+    } catch {
+      return mesh
+    }
+  }, [mesh, plate])
   if (error) return <p role="alert">{error}</p>
-  if (!mesh) return <p role="status">{status}</p>
+  if (!mesh || !shown) return <p role="status">{status}</p>
   return (
     <>
+      {plates.length > 0 && <PlatePicker plates={plates} selected={plate} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy}
+        onSelect={(index) => setChoice(index === null ? null : { mesh, index })} />}
       <div className="viewer-stage">
-        <MeshViewport mesh={mesh} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />
+        <MeshViewport mesh={shown} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />
         {status && <p role="status" className="viewer-status">{status}</p>}
       </div>
       <dl className="mesh-measurements">
-        <dt>Dimensions (X × Y × Z)</dt><dd>{mesh.dimensions.map(dimension).join(' × ')} {mesh.unit ?? 'file units'}</dd>
-        <dt>Triangles</dt><dd>{mesh.triangles.toLocaleString()}</dd>
-        <dt>Triangle vertices</dt><dd>{(mesh.positions.length / 3).toLocaleString()}</dd>
+        <dt>{plate === null ? 'Dimensions' : `Plate ${plates[plate].id} dimensions`} (X × Y × Z)</dt><dd>{shown.dimensions.map(dimension).join(' × ')} {mesh.unit ?? 'file units'}</dd>
+        <dt>Triangles</dt><dd>{shown.triangles.toLocaleString()}</dd>
+        <dt>Triangle vertices</dt><dd>{(shown.positions.length / 3).toLocaleString()}</dd>
       </dl>
       {mesh.simplifiedTo !== undefined && (
         <p role="note">This file has {mesh.triangles.toLocaleString()} triangles, so the preview is simplified to {mesh.simplifiedTo.toLocaleString()}.

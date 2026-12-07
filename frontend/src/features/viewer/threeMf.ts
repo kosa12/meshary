@@ -21,6 +21,7 @@ const UNIT_TO_MM: Record<string, number> = {
 }
 const DEFAULT_ROOT = '3D/3dmodel.model'
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const PLATE_IMAGE = /^Metadata\/plate_\d+\.png$/
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 
 type Matrix = number[]
@@ -110,7 +111,8 @@ function readMetadata(xml: string) {
   for (const [, attributes, value] of xml.matchAll(/<(?:[\w.-]+:)?metadata\b([^>]*[^/>])?>([\s\S]*?)<\/(?:[\w.-]+:)?metadata>/g)) {
     const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attributes ?? '')
     const key = name && decodeText(name[1] ?? name[2])
-    if (key && !metadata.has(key)) metadata.set(key, decodeText(value).trim().slice(0, MAX_TEXT))
+    // Bambu Studio escapes metadata twice (10&amp;quot;), so a second pass turns what is left into text.
+    if (key && !metadata.has(key)) metadata.set(key, decodeText(decodeText(value)).trim().slice(0, MAX_TEXT))
   }
   return metadata
 }
@@ -301,6 +303,37 @@ function filamentColors(settings: Uint8Array | undefined) {
   }
 }
 
+type PlateSetting = { id: number; name: string | null; image: string | null; instances: Set<string> }
+
+/** The plates of a Bambu Studio or Orca Slicer project, and which object instances sit on each. */
+function plateSettings(settings: Uint8Array | undefined): PlateSetting[] {
+  const result: PlateSetting[] = []
+  if (!settings) return result
+  try {
+    let plate: PlateSetting | null = null
+    let instance: { object?: string; index?: string } | null = null
+    for (const { name, attrs, closing } of tags(readXml(settings))) {
+      if (name === 'plate') {
+        plate = closing ? null : { id: result.length + 1, name: null, image: null, instances: new Set() }
+        if (plate) result.push(plate)
+      } else if (name === 'model_instance') {
+        if (closing && plate && instance?.object !== undefined) plate.instances.add(`${instance.object}:${instance.index ?? '0'}`)
+        instance = closing ? null : {}
+      } else if (name === 'metadata' && !closing && plate) {
+        const value = attrs.value ?? ''
+        if (instance && attrs.key === 'object_id') instance.object = value
+        else if (instance && attrs.key === 'instance_id') instance.index = value
+        else if (!instance && attrs.key === 'plater_id' && Number.isInteger(Number(value)) && Number(value) > 0) plate.id = Number(value)
+        else if (!instance && attrs.key === 'plater_name') plate.name = text(value)
+        else if (!instance && attrs.key === 'thumbnail_file') plate.image = value.replace(/^\//, '')
+      }
+    }
+  } catch {
+    return []
+  }
+  return result
+}
+
 export type ThreeMf = { positions: Float32Array<ArrayBuffer>; colors?: Float32Array<ArrayBuffer>; info: ThreeMfInfo }
 
 export function parseThreeMf(data: ArrayBuffer): ThreeMf {
@@ -320,6 +353,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     archive = read((name, size) => {
       if (name === thumbnailName) return size > 0 && size <= MAX_THUMBNAIL_BYTES
       if (name === PROJECT_SETTINGS || name === SLICE_INFO || name === MODEL_SETTINGS) return size > 0 && size <= MAX_CONFIG_BYTES
+      if (PLATE_IMAGE.test(name)) return size > 0 && size <= MAX_THUMBNAIL_BYTES
       if (!name.toLowerCase().endsWith('.model')) return false
       if (size > MAX_MODEL_BYTES) throw fail('A 3MF model part exceeds the 32 MiB preview limit.')
       if (++models > MAX_MODEL_PARTS && name !== rootName) throw fail('The 3MF has too many model parts to preview.')
@@ -398,19 +432,34 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
     }
   }
 
-  const items = root.items.filter((item) => item.printable)
+  // Items are written plate by plate, so each plate is one run of triangles; items on no plate come last.
+  const settings = plateSettings(archive[MODEL_SETTINGS])
+  const seen = new Map<string, number>()
+  const placed = root.items.map((item) => {
+    const instance = seen.get(item.id) ?? 0
+    seen.set(item.id, instance + 1)
+    const plate = settings.findIndex((entry) => entry.instances.has(`${item.id}:${instance}`))
+    return { item, plate: plate === -1 ? settings.length : plate }
+  }).filter(({ item }) => item.printable).sort((first, second) => first.plate - second.plate)
+  const ranges = settings.map(() => ({ start: 0, count: 0 }))
   const traverse = () => {
     triangles = 0
     visits = 0
     objects = 0
-    for (const item of items) {
+    for (const { item, plate } of placed) {
       const before = triangles
       walk(item.path === null ? rootName : archivePath(item.path), item.id, item.matrix, 0, true, -1)
       if (triangles > before) objects++
+      const range = ranges[plate]
+      if (range) {
+        if (range.count === 0) range.start = before
+        range.count += triangles - before
+      }
     }
   }
   traverse()
   if (triangles === 0) throw fail('The 3MF contains no printable triangle mesh to preview.')
+  for (const range of ranges) range.count = 0
   output = new Float32Array(triangles * 9)
   if (colored) colorOutput = new Float32Array(triangles * 9).fill(-1)
   written = 0
@@ -418,6 +467,11 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
 
   const thumbnailName = relations.get('thumbnail')
   const embedded = thumbnailName ? archive[thumbnailName] : undefined
+  const plates = settings.flatMap((setting, at) => {
+    const { start, count } = ranges[at]
+    const image = archive[setting.image && PLATE_IMAGE.test(setting.image) ? setting.image : `Metadata/plate_${setting.id}.png`]
+    return count === 0 ? [] : [{ id: setting.id, name: setting.name, image: image && isPng(image) ? new Uint8Array(image) : null, start, count, triangles: count }]
+  })
   return {
     positions: output,
     colors: colorOutput ?? undefined,
@@ -429,6 +483,7 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
       objects,
       slicer: slicerInfo(archive[PROJECT_SETTINGS], archive[SLICE_INFO]),
       thumbnail: embedded && isPng(embedded) ? new Uint8Array(embedded) : null,
+      plates: plates.length > 1 ? plates : [],
     },
   }
 }

@@ -17,6 +17,8 @@ export type SlicerInfo = {
   printSeconds: number | null
   weightGrams: number | null
 }
+/** A slicer build plate. `start` and `count` locate its triangles in MeshData.positions, which keeps each plate together. */
+export type Plate = { id: number; name: string | null; image: Uint8Array<ArrayBuffer> | null; start: number; count: number; triangles: number }
 export type ThreeMfInfo = {
   application: string | null
   title: string | null
@@ -25,6 +27,8 @@ export type ThreeMfInfo = {
   objects: number
   slicer: SlicerInfo | null
   thumbnail: Uint8Array<ArrayBuffer> | null
+  /** Two or more plates of a Bambu Studio or Orca Slicer project; empty otherwise. */
+  plates: Plate[]
 }
 export type MeshData = {
   positions: Float32Array<ArrayBuffer>

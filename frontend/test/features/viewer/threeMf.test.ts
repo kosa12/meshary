@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
-import { parseMesh } from '../../../src/features/viewer/meshGeometry'
+import { parseMesh, plateMesh } from '../../../src/features/viewer/meshGeometry'
 import { threeMfDescription } from '../../../src/features/viewer/threeMf'
 import { MAX_SOURCE_TRIANGLES } from '../../../src/features/viewer/meshPreview'
 
@@ -107,6 +107,53 @@ describe('3MF previews', () => {
     const mesh = parseMesh('3mf', archive({ '_rels/.rels': rels(), '3D/3dmodel.model': root, '3D/Objects/part.model': child }))
     expect(mesh.triangles).toBe(2)
     expect(mesh.threeMf?.objects).toBe(1)
+  })
+
+  test('groups a slicer project by plate, with each plate picture, and keeps items on no plate for all plates only', () => {
+    // Object 1 twice (instances 0 and 1), object 2 once, object 3 on no plate; plate 2 is listed first in the file.
+    const at = (x: number) => `transform="1 0 0 0 1 0 0 0 1 ${x} 0 0"`
+    const body = `<resources><object id="1" type="model">${cube}</object><object id="2" type="model">${cube}</object><object id="3" type="model">${cube}</object></resources>
+      <build><item objectid="1" ${at(0)}/><item objectid="2" ${at(300)}/><item objectid="1" ${at(600)}/><item objectid="3" ${at(900)}/></build>`
+    const instance = (object: number, index: number) => `<model_instance><metadata key="object_id" value="${object}"/><metadata key="instance_id" value="${index}"/></model_instance>`
+    const settings = `<config>
+      <plate><metadata key="plater_id" value="2"/><metadata key="plater_name" value="Lids"/><metadata key="thumbnail_file" value="/Metadata/plate_2.png"/>${instance(2, 0)}${instance(1, 1)}</plate>
+      <plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>${instance(1, 0)}</plate>
+      <plate><metadata key="plater_id" value="3"/></plate></config>`
+    const mesh = parseMesh('3mf', archive({
+      '_rels/.rels': rels(), '3D/3dmodel.model': model(body), 'Metadata/model_settings.config': settings,
+      'Metadata/plate_2.png': png, 'Metadata/plate_1.png': text('not a png'),
+    }))
+    const plates = mesh.threeMf!.plates
+    // The empty plate 3 is left out; the item on no plate is drawn after the plates.
+    expect(plates.map(({ id, name, start, count, triangles }) => ({ id, name, start, count, triangles }))).toEqual([
+      { id: 2, name: 'Lids', start: 0, count: 4, triangles: 4 },
+      { id: 1, name: null, start: 4, count: 2, triangles: 2 },
+    ])
+    expect([...plates[0].image!]).toEqual([...png])
+    expect(plates[1].image).toBeNull()
+    expect(mesh.triangles).toBe(8)
+    // Plate 2 holds the items at x = 300 and x = 600, so its triangles sit right of plate 1's at x = 0.
+    const xs = (plate: number) => Array.from(mesh.positions.slice(plates[plate].start * 9, (plates[plate].start + plates[plate].count) * 9)).filter((_, i) => i % 3 === 0)
+    expect(Math.min(...xs(0))).toBeGreaterThan(Math.max(...xs(1)))
+
+    const shown = plateMesh(mesh, plates[0])
+    expect(shown.dimensions.map((value) => Math.round(value * 1000) / 1000)).toEqual([310, 20, 5])
+    expect(shown.triangles).toBe(4)
+    expect(shown.positions.every((value) => Math.abs(value) <= 1)).toBe(true)
+  })
+
+  test('has no plates without a slicer project or with a single plate', () => {
+    expect(parseMesh('3mf', simple()).threeMf!.plates).toEqual([])
+    const one = archive({
+      '_rels/.rels': rels(), '3D/3dmodel.model': model(`<resources><object id="1" type="model">${cube}</object></resources><build><item objectid="1"/></build>`),
+      'Metadata/model_settings.config': '<config><plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="1"/></model_instance></plate></config>',
+    })
+    expect(parseMesh('3mf', one).threeMf!.plates).toEqual([])
+  })
+
+  test('reads metadata that Bambu Studio escaped twice as plain text', () => {
+    const mesh = parseMesh('3mf', simple(undefined, undefined, '<metadata name="Title">Saturn V - DIY 10&amp;quot; rack</metadata>'))
+    expect(mesh.threeMf!.title).toBe('Saturn V - DIY 10" rack')
   })
 
   test('exposes only a valid embedded PNG thumbnail', () => {

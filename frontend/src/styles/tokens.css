@@ -10,7 +10,11 @@
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
   /* Color Hunt palette 37353E 44444E 715A5A D3DAD9, lightened where a surface needs room (paper, plate) */
   --color-paper: #e9edec; --color-paper-2: #d3dad9; --color-paper-3: #c1cac9;
+  /* Behind slicer plate pictures in both themes: they are transparent and often dark filament. */
+  --color-slicer-plate: #d4d8dc;
   --color-plate: #fbfcfb;
+  /* The 3D viewer: a soft grey like a slicer's, so white and light filament stand out from it. */
+  --color-viewport: #c3c9ce;
   --color-ink: #37353e; --color-ink-2: #44444e; --color-muted: #5c5457;
   --color-rule: #c9d0cf; --color-rule-soft: #dde2e1;
   --color-accent: #715a5a; --color-accent-soft: #ece4e3; --color-accent-ink: #fbfcfb; --color-focus: #715a5a;
@@ -29,6 +33,7 @@
   --color-error: oklch(72% 0.16 27); --color-success: oklch(74% 0.13 150);
   --color-paper: #16171b; --color-paper-2: #24262c; --color-paper-3: #30333a;
   --color-plate: #1f2126;
+  --color-viewport: #1f2126;
   --color-ink: #e7ebea; --color-ink-2: #c8cecf; --color-muted: #9ba4a6;
   --color-rule: #3a3d44; --color-rule-soft: #2c2f35;
   --color-accent: #c9adad; --color-accent-soft: #302a2b; --color-accent-ink: #16171b; --color-focus: #c9adad;
