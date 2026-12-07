@@ -45,7 +45,7 @@ public class AuthAccounts implements UserDetailsService, UserDetailsPasswordServ
 
     /** Called by Spring Security after a successful sign-in when the stored hash is weaker than the current setting; {@code newHash} is already encoded. */
     @Override
-    public UserDetails updatePassword(UserDetails user, String newHash) {
+    public UserDetails updatePassword(@NonNull UserDetails user, String newHash) {
         if (user instanceof AccountPrincipal principal) {
             try {
                 accounts.rehash(principal.getId(), principal.getPassword(), newHash);

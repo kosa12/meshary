@@ -12,6 +12,7 @@ import java.io.IOException;
 
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.MDC;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -50,6 +51,10 @@ final class SessionAccountFilter extends OncePerRequestFilter {
                 errors.resolveException(request, response, null, new UnexpectedServerException(failure));
                 return;
             }
+        }
+        // For RequestLog and every line logged while serving this request; RequestLog clears it.
+        if (authentication != null && authentication.getPrincipal() instanceof AccountPrincipal principal) {
+            MDC.put("account", principal.getId().toString());
         }
         chain.doFilter(request, response);
     }

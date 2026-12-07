@@ -16,6 +16,11 @@ spring:
     problemdetails:
       enabled: true
 
+# Every line of an API request carries its id, which is also returned in the X-Request-Id response header.
+logging:
+  pattern:
+    correlation: "[%X{request:-}] "
+
 server:
   # `native` makes Tomcat read X-Forwarded-* from reverse proxies on private addresses only; keep `none` without a proxy.
   forward-headers-strategy: ${MESHARY_FORWARD_HEADERS:none}

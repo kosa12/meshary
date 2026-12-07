@@ -96,6 +96,7 @@ class SecurityConfiguration {
                             signIns.revoke(SignInCookie.read(request));
                             signInCookie.set(response, signIns.issue((AccountPrincipal) auth.getPrincipal()));
                             response.setStatus(204);
+                            log.info("Signed in: account={} address={}", ((AccountPrincipal) auth.getPrincipal()).getId(), request.getRemoteAddr());
                         })
                         .failureHandler((request, response, failure) -> {
                             if (!(failure instanceof AuthenticationServiceException)) {
@@ -114,7 +115,12 @@ class SecurityConfiguration {
                             // ignores this header on plain HTTP outside localhost.
                             response.setHeader("Clear-Site-Data", "\"cache\"");
                         })
-                        .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
+                        .logoutSuccessHandler((request, response, auth) -> {
+                            if (auth != null && auth.getPrincipal() instanceof AccountPrincipal principal) {
+                                log.info("Signed out: account={}", principal.getId());
+                            }
+                            response.setStatus(204);
+                        }))
                 .addFilterAfter(new SessionAccountFilter(accounts, signIns, signInCookie, errors), CsrfFilter.class)
                 .addFilterBefore((request, response, chain) -> {
                     var httpRequest = (HttpServletRequest) request;

@@ -33,7 +33,7 @@ public class ModelRepository {
     /** Ids of the owner's models that pass the filter, in the requested order. */
     public List<UUID> ids(UUID owner, ModelFilter filter, long offset, int limit) {
         var sql = new StringBuilder("SELECT m.id FROM models m");
-        var args = new ArrayList<Object>();
+        var args = new ArrayList<>();
         if (filter.match() != null) {
             sql.append(" JOIN model_search_docs d ON d.model_id = m.id JOIN model_search ON model_search.rowid = d.doc_id");
         }

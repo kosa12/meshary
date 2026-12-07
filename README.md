@@ -140,6 +140,13 @@ files are stored; to move them, stop Meshary, copy the contents of the old files
 Clean up unused files** (also run daily) removes stored files that no model uses any more and that were last used over an
 hour ago.
 
+## Logs
+
+Meshary logs to standard output (`docker compose logs meshary`): one line per API change, refused or slow request, plus sign-ins,
+administration, backups and failures. Each request's lines share an id, also sent as the `X-Request-Id` response header. Passwords,
+tokens and search terms are not logged. For every request set `LOGGING_LEVEL_IO_MESHARY_CONFIG: debug`; for JSON lines set
+`LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs`.
+
 ## Limits worth knowing
 
 - 3D preview happens in your browser and very large files may be refused. STEP previews are approximations of the CAD
