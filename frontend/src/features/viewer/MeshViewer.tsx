@@ -1,4 +1,5 @@
-import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from './renderThumbnail'
+import { renderThumbnail, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from './renderThumbnail'
+import { springStrip, type StripMotion } from './springStrip'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { MeshColorContext } from '../../lib/meshColor'
 import { Canvas, useThree } from '@react-three/fiber'
@@ -262,71 +263,99 @@ function ThreeMfDetails({ info, onThumbnail, thumbnailBusy }: {
   )
 }
 
-function PlatePicker({ plates, selected, onSelect, onThumbnail, thumbnailBusy }: {
+/**
+ * The picture cut to a square around its visible pixels with a small margin, since a slicer draws the whole bed and the
+ * parts fill a corner of it. Null when nothing is visible: slicers save a fully transparent picture for a plate they never drew.
+ */
+async function cropToParts(picture: Blob): Promise<Blob | null> {
+  try {
+    const bitmap = await createImageBitmap(picture)
+    const { width, height } = bitmap
+    const source = document.createElement('canvas')
+    source.width = width
+    source.height = height
+    const context = source.getContext('2d')
+    if (!context) return picture
+    context.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    const { data } = context.getImageData(0, 0, width, height)
+    let left = width, top = height, right = -1, bottom = -1
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] === 0) continue
+        left = Math.min(left, x)
+        right = Math.max(right, x)
+        top = Math.min(top, y)
+        bottom = Math.max(bottom, y)
+      }
+    }
+    if (right < 0) return null
+    const side = Math.ceil(Math.max(right - left + 1, bottom - top + 1) * 1.15)
+    const square = document.createElement('canvas')
+    square.width = side
+    square.height = side
+    square.getContext('2d')!.drawImage(source, Math.round(side / 2 - (left + right + 1) / 2), Math.round(side / 2 - (top + bottom + 1) / 2))
+    return await new Promise<Blob>((resolve) => square.toBlob((cropped) => resolve(cropped ?? picture), 'image/png'))
+  } catch {
+    // A picture this browser cannot read is shown as it is.
+    return picture
+  }
+}
+
+/** Each plate's slicer picture cropped to its parts, or one drawn from its parts when the slicer's is blank or missing. */
+type PlatePicture = { url: string; drawn: boolean } | null
+
+function PlatePicker({ mesh, plates, selected, onSelect, onThumbnail, thumbnailBusy }: {
+  mesh: MeshData
   plates: Plate[]
   selected: number | null
   onSelect: (index: number | null) => void
   onThumbnail: SaveThumbnail
   thumbnailBusy: boolean
 }) {
-  const [urls, setUrls] = useState<(string | null)[]>([])
+  const [pictures, setPictures] = useState<PlatePicture[]>([])
   useEffect(() => {
-    const made = plates.map((plate) => plate.image && URL.createObjectURL(new Blob([plate.image], { type: 'image/png' })))
-    setUrls(made)
-    return () => made.forEach((url) => url && URL.revokeObjectURL(url))
-  }, [plates])
-  const image = selected === null ? null : plates[selected].image
-  const strip = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null)
-  // A mouse wheel scrolls the strip sideways while it can still move that way; at either end the page scrolls instead.
-  useEffect(() => {
-    const element = strip.current
-    if (!element) return
-    const wheel = (event: WheelEvent) => {
-      if (event.deltaX !== 0 || event.deltaY === 0 || event.ctrlKey) return
-      const room = event.deltaY < 0 ? element.scrollLeft > 0 : element.scrollLeft + element.clientWidth < element.scrollWidth - 1
-      if (!room) return
-      event.preventDefault()
-      element.scrollLeft += event.deltaY
+    let cancelled = false
+    const made: string[] = []
+    void (async () => {
+      const found: PlatePicture[] = []
+      // One plate at a time: each drawing opens and closes its own WebGL context.
+      for (const plate of plates) {
+        const saved = plate.image && await cropToParts(new Blob([plate.image], { type: 'image/png' }))
+        const drawn = saved ? null
+          : await Promise.resolve().then(() => renderThumbnail(plateMesh(mesh, plate), { width: 256, height: 256, background: null })).then(cropToParts).catch(() => null)
+        if (cancelled) return
+        const picture = saved ?? drawn
+        const url = picture && URL.createObjectURL(picture)
+        if (url) made.push(url)
+        found.push(url ? { url, drawn: drawn !== null } : null)
+        setPictures([...found])
+      }
+    })()
+    return () => {
+      cancelled = true
+      made.forEach((url) => URL.revokeObjectURL(url))
     }
-    element.addEventListener('wheel', wheel, { passive: false })
-    return () => element.removeEventListener('wheel', wheel)
+  }, [mesh, plates])
+  // Only the slicer's own picture is offered as the thumbnail; a drawn one is square, and the viewer can save a better view.
+  const image = selected === null || pictures[selected]?.drawn ? null : plates[selected].image
+  const strip = useRef<HTMLDivElement>(null)
+  const motion = useRef<StripMotion | null>(null)
+  useEffect(() => {
+    motion.current = springStrip(strip.current!)
+    return () => motion.current?.dispose()
   }, [])
+  // A chosen plate half out of view moves to the middle of the strip.
+  const centre = (plate: HTMLElement) => motion.current?.centre(plate)
   return (
     <div className="plates">
-      {/* Mouse drag scrolls the strip; touch and trackpads scroll it natively. A drag does not choose the plate it ends on. */}
-      <div ref={strip} className="plate-picker" role="group" aria-label="Plates"
-        onPointerDown={(event) => {
-          if (event.pointerType === 'mouse' && event.button === 0) drag.current = { x: event.clientX, left: event.currentTarget.scrollLeft, moved: false }
-        }}
-        onPointerMove={(event) => {
-          const start = drag.current
-          if (!start) return
-          if (!start.moved && Math.abs(event.clientX - start.x) > 4) {
-            start.moved = true
-            event.currentTarget.setPointerCapture(event.pointerId)
-            event.currentTarget.dataset.dragging = ''
-          }
-          if (start.moved) event.currentTarget.scrollLeft = start.left - (event.clientX - start.x)
-        }}
-        onPointerUp={(event) => {
-          delete event.currentTarget.dataset.dragging
-          // The click that follows a drag arrives straight after this; clear the drag after it, even if none comes.
-          setTimeout(() => { drag.current = null })
-        }}
-        onPointerCancel={(event) => { delete event.currentTarget.dataset.dragging; drag.current = null }}
-        onClickCapture={(event) => {
-          if (drag.current?.moved) {
-            event.preventDefault()
-            event.stopPropagation()
-          }
-          drag.current = null
-        }}>
-        <button type="button" className="plate" aria-pressed={selected === null} onClick={() => onSelect(null)}>
+      {/* Mouse drag, the wheel and choosing a plate move the strip on a spring; touch and trackpads scroll it natively. */}
+      <div ref={strip} className="plate-picker" role="group" aria-label="Plates">
+        <button type="button" className="plate" aria-pressed={selected === null} onClick={(event) => { centre(event.currentTarget); onSelect(null) }}>
           <span className="plate-image"><Layers size={20} aria-hidden="true" /></span>All plates</button>
         {plates.map((plate, at) => (
-          <button key={plate.id} type="button" className="plate" aria-pressed={selected === at} onClick={() => onSelect(at)}>
-            <span className="plate-image">{urls[at] ? <img src={urls[at]!} alt="" /> : plate.id}</span>{plate.name ?? `Plate ${plate.id}`}
+          <button key={plate.id} type="button" className="plate" aria-pressed={selected === at} onClick={(event) => { centre(event.currentTarget); onSelect(at) }}>
+            <span className="plate-image">{pictures[at] ? <img src={pictures[at].url} alt="" /> : plate.id}</span>{plate.name ?? `Plate ${plate.id}`}
           </button>
         ))}
       </div>
@@ -407,7 +436,7 @@ export default function MeshViewer({ url, sizeBytes, format, onThumbnail, thumbn
   if (!mesh || !shown) return <p role="status">{status}</p>
   return (
     <>
-      {plates.length > 0 && <PlatePicker plates={plates} selected={plate} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy}
+      {plates.length > 0 && <PlatePicker mesh={mesh} plates={plates} selected={plate} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy}
         onSelect={(index) => setChoice(index === null ? null : { mesh, index })} />}
       <div className="viewer-stage">
         <MeshViewport mesh={shown} onThumbnail={onThumbnail} thumbnailBusy={thumbnailBusy} />

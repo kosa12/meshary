@@ -18,18 +18,24 @@ export function useUrl() {
   return useMemo(() => new URLSearchParams(search), [search])
 }
 
-/**
- * Changes some query parameters and keeps the rest; an empty or null value removes one.
- * Pushes a history entry so Back returns to the previous state, unless replace is set.
- */
-export function setUrl(change: Record<string, string | null>, replace = false) {
+/** The current address with some query parameters changed and the rest kept; an empty or null value removes one. */
+export function hrefWith(change: Record<string, string | null>) {
   const params = new URLSearchParams(window.location.search)
   for (const [key, value] of Object.entries(change)) {
     if (value) params.set(key, value)
     else params.delete(key)
   }
   const query = params.toString()
-  const next = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+  return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+}
+
+/** True for a plain left click; with Ctrl, Cmd, Shift or Alt the browser opens the link in a new tab or window instead. */
+export const plainClick = (event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }) =>
+  !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+
+/** Changes the address like hrefWith, pushing a history entry so Back returns to the previous state unless replace is set. */
+export function setUrl(change: Record<string, string | null>, replace = false) {
+  const next = hrefWith(change)
   if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return
   if (replace) window.history.replaceState(null, '', next)
   else window.history.pushState(null, '', next)

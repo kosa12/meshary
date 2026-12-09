@@ -34,7 +34,7 @@ describe('ModelLibrary', () => {
     expect(within(gear).getByRole('button', { name: 'Favorite Gear' }).getAttribute('aria-pressed')).toBe('true')
     const hinge = screen.getByRole('heading', { name: 'Hinge' }).closest('article')!
     expect(within(hinge).getByRole('button', { name: 'Favorite Hinge' }).getAttribute('aria-pressed')).toBe('false')
-    expect(within(hinge).queryByRole('button', { name: 'Files for Hinge' })).toBeNull()
+    expect(within(hinge).queryByLabelText('Files for Hinge')).toBeNull()
   })
 
   test('creates a model from the form and reloads the first page', async () => {
@@ -210,7 +210,7 @@ describe('ModelLibrary', () => {
       ['PUT', /\/models\/m1\/collections\/c1$/, () => { assigned = true; return empty() }])
     const user = userEvent.setup()
     render(<ModelLibrary refreshSession={noRefresh} />)
-    await user.click(await screen.findByRole('button', { name: 'Organize Gear' }))
+    await user.click(await screen.findByRole('link', { name: 'Organize Gear' }))
     const panel = await screen.findByRole('region', { name: 'Organize Gear' })
     await user.click(await within(panel).findByRole('checkbox', { name: 'Shelf' }))
     await waitFor(() => expect(within(screen.getByRole('heading', { name: 'Gear' }).closest('article')!).getAllByText('Shelf').length).toBeGreaterThan(0))
@@ -261,8 +261,8 @@ describe('ModelLibrary', () => {
     await screen.findByRole('heading', { name: 'Released' })
     expect(screen.getByText('Published r3')).toBeTruthy()
     expect(screen.getByText('Draft')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Files for Fresh' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Files for Released' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Files for Fresh' })).toBeTruthy()
+    expect(screen.queryByLabelText('Files for Released')).toBeNull()
   })
 
   test('starts a new draft from a published model and opens its files', async () => {
@@ -303,7 +303,7 @@ describe('ModelLibrary', () => {
     const user = userEvent.setup()
     render(<ModelLibrary refreshSession={noRefresh} />)
     expect(await screen.findByText('Published r2')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'History of Released' }))
+    await user.click(screen.getByRole('link', { name: 'History of Released' }))
     await user.click(await screen.findByRole('button', { name: 'Make r1 current' }))
     expect(await screen.findByText('Published r1')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Close history' }))
@@ -339,7 +339,7 @@ describe('ModelLibrary', () => {
     await screen.findByRole('heading', { name: 'Released' })
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('1'))
-    await user.click(screen.getByRole('button', { name: 'History of Released' }))
+    await user.click(screen.getByRole('link', { name: 'History of Released' }))
     expect(await screen.findByRole('region', { name: 'Revision history of Released' })).toBeTruthy()
 
     act(() => window.history.back())
@@ -349,6 +349,34 @@ describe('ModelLibrary', () => {
     expect(window.location.search).toBe('')
     act(() => window.history.forward())
     await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('1'))
+  })
+
+  test('links each panel so a middle click or Ctrl-click opens it in a new tab, and a plain click opens it here', async () => {
+    window.history.replaceState(null, '', '/?collection=c1')
+    installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision: 2, draftId: null })])],
+      ['GET', /\/models\/b\/revisions$/, () => []])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    const title = within(await screen.findByRole('heading', { name: 'Released' })).getByRole('link')
+    expect(title.getAttribute('href')).toBe('/?collection=c1&model=b&panel=preview')
+    expect(screen.getByRole('link', { name: 'History of Released' }).getAttribute('href')).toBe('/?collection=c1&model=b&panel=history')
+
+    // A modified click is left to the browser (fireEvent answers true when not prevented), which opens a new tab.
+    const history = screen.getByRole('link', { name: 'History of Released' })
+    for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey']) {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, [modifier]: true })
+      // Checked on window, after React's handler has run; happy-dom would then follow the link in this page, a real browser opens a new tab.
+      window.addEventListener('click', (seen) => { expect(seen.defaultPrevented).toBe(false); seen.preventDefault() }, { once: true })
+      history.dispatchEvent(event)
+    }
+    expect(window.location.search).toBe('?collection=c1')
+    expect(screen.queryByRole('region', { name: 'Revision history of Released' })).toBeNull()
+
+    await user.click(screen.getByRole('link', { name: 'History of Released' }))
+    expect(await screen.findByRole('region', { name: 'Revision history of Released' })).toBeTruthy()
+    // While a panel is open the other actions are locked in the page, and not offered as links.
+    expect(screen.queryByRole('link', { name: 'Organize Released' })).toBeNull()
   })
 
   test('opens a linked model that is not on the listed page, and says when it is gone', async () => {
@@ -426,7 +454,7 @@ describe('ModelLibrary', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit Gear' }))
     expect(await screen.findByRole('heading', { name: 'Edit model' })).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: 'Select Gear' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'History of Gear' })).toBeNull()
+    expect(screen.queryByLabelText('History of Gear')).toBeNull()
     expect(screen.queryByRole('search')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Back to library' }))
     expect(screen.getByRole('checkbox', { name: 'Select Gear' })).toBeTruthy()
