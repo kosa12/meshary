@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Boxes, Plus, Settings2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
+import { setUrl, useUrl } from '../../lib/url'
 import { uuidV7 } from '../../lib/uuidV7'
 import { upload } from '../files'
 import type { PendingFile, UploadItem } from '../files/types'
@@ -14,7 +15,7 @@ import { DraftFiles } from '../files'
 import { ImportPanel } from '../import'
 import { fetchLabels, LabelManager, ModelLabels, type LabelSummary } from '../labels'
 import { CollectionNav } from './CollectionNav'
-import { noFilters, queryString, type Filters } from './filters'
+import { filterParams, filtersFrom, queryString, type Filters } from './filters'
 import { BulkBar, type BulkAction } from './BulkBar'
 import { LibraryFilters } from './LibraryFilters'
 import { ModelCard } from './ModelCard'
@@ -22,31 +23,41 @@ import { ModelForm } from './ModelForm'
 import type { LibraryModel, ModelPage } from './types'
 
 type Editor = { model?: LibraryModel }
+/** The panel open under a model card; preview opens the draft's files with the viewer when the model has a draft. */
+type Panel = 'files' | 'preview' | 'history' | 'organize'
+const PANELS: readonly string[] = ['files', 'preview', 'history', 'organize'] satisfies Panel[]
 
-export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
+/** The page number in the address counts from 1 and is left out for the first page. */
+const pageFrom = (params: URLSearchParams) => Math.max(Number.parseInt(params.get('page') ?? '', 10) || 1, 1) - 1
+
+export function ModelLibrary({ refreshSession, collectionsSlot }: {
   refreshSession: () => Promise<void>
   /** When given, collections are listed there (the sidebar) instead of in the filter row. */
   collectionsSlot?: HTMLElement | null
-  showLibrary?: () => void
 }) {
+  // Filters, page and the open model live in the address, so refresh, Back and links keep them.
+  const params = useUrl()
+  const filters = filtersFrom(params)
+  const query = queryString(filters)
+  const page = pageFrom(params)
+  const openId = params.get('model')
+  const panel = openId && PANELS.includes(params.get('panel') ?? '') ? params.get('panel') as Panel : null
+  const panelFor = (id: string) => openId === id ? panel : null
+  const show = (id: string | null, next?: Panel) => setUrl({ model: id, panel: id ? next ?? null : null })
   const [results, setResults] = useState<ModelPage | null>(null)
-  const [page, setPage] = useState(0)
+  // A linked model that is not on the listed page is shown on its own above it.
+  const [linked, setLinked] = useState<LibraryModel | null>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
-  const [openFiles, setOpenFiles] = useState<string | null>(null)
-  const [previewFirst, setPreviewFirst] = useState(false)
-  const [openPreview, setOpenPreview] = useState<string | null>(null)
   const [managing, setManaging] = useState(false)
-  const [openHistory, setOpenHistory] = useState<string | null>(null)
-  const [openLabels, setOpenLabels] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [uploads, setUploads] = useState<UploadItem[]>([])
   const uploadAbort = useRef<AbortController | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [search, setSearch] = useState('')
-  const [filters, setFilters] = useState<Filters>(noFilters)
-  const applied = useRef('')
+  const [search, setSearch] = useState(filters.q)
+  const loaded = useRef<string | null>(null)
+  const latest = useRef(0)
   const [collectionOptions, setCollectionOptions] = useState<LabelSummary[]>([])
   const [tagOptions, setTagOptions] = useState<LabelSummary[]>([])
   const [labelVersion, setLabelVersion] = useState(0)
@@ -59,25 +70,32 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
     fetchLabels('tags').then(setTagOptions, () => setTagOptions([]))
   }, [labelVersion])
 
+  useEffect(() => setSearch(filters.q), [filters.q])
+
   function apply(next: Filters) {
-    setFilters(next)
-    applied.current = queryString(next)
-    void load(0)
+    setUrl({ ...filterParams(next), page: null })
   }
 
+  /** Loads a page with the filters in the address, and writes the page shown back into it. */
   async function load(targetPage: number) {
+    const current = queryString(filtersFrom(new URLSearchParams(window.location.search)))
+    loaded.current = `${current}|${targetPage}`
+    const run = ++latest.current
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(`${api}/models?page=${targetPage}${applied.current ? `&${applied.current}` : ''}`)
+      const response = await fetch(`${api}/models?page=${targetPage}${current ? `&${current}` : ''}`)
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
       const data = await response.json() as ModelPage
+      // Back and Forward can start a newer load before this one answers.
+      if (run !== latest.current) return
       if (data.items.length === 0 && targetPage > 0) {
         await load(0)
       } else {
         setResults(data)
-        setPage(targetPage)
+        setUrl({ page: targetPage > 0 ? String(targetPage + 1) : null }, true)
+        loaded.current = `${current}|${targetPage}`
         setSelected((current) => new Set(data.items.filter((item) => current.has(item.id)).map((item) => item.id)))
       }
     } catch (failure) {
@@ -88,7 +106,25 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
     }
   }
 
-  useEffect(() => { void load(0) }, [])
+  useEffect(() => {
+    if (loaded.current !== `${query}|${page}`) void load(page)
+  }, [query, page])
+
+  useEffect(() => {
+    if (!openId || results === null || results.items.some((item) => item.id === openId) || linked?.id === openId) return
+    let cancelled = false
+    fetch(`${api}/models/${openId}`).then(async (response) => {
+      if (response.status === 401) return refreshSession()
+      await requireSuccess(response)
+      const found = await response.json() as LibraryModel
+      if (!cancelled) setLinked(found)
+    }).catch(() => {
+      if (cancelled) return
+      setError('That model could not be found. It may have been deleted.')
+      setUrl({ model: null, panel: null }, true)
+    })
+    return () => { cancelled = true }
+  }, [openId, results])
 
   async function edit(id: string) {
     setBusy(true)
@@ -176,8 +212,7 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
       await load(page)
-      setPreviewFirst(false)
-      setOpenFiles(item.id)
+      show(item.id, 'files')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not start a new draft.')
     } finally {
@@ -255,37 +290,46 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
     }
   }
 
+  function patchModel(id: string, change: (model: LibraryModel) => LibraryModel) {
+    setResults((current) => current && { ...current, items: current.items.map((entry) => entry.id === id ? change(entry) : entry) })
+    setLinked((current) => current?.id === id ? change(current) : current)
+  }
+
   async function reloadModel(id: string) {
     const response = await fetch(`${api}/models/${id}`)
     if (response.status === 401) return refreshSession()
     await requireSuccess(response)
     const updated = await response.json() as LibraryModel
-    setResults((current) => current && { ...current, items: current.items.map((entry) => entry.id === id ? updated : entry) })
+    patchModel(id, () => updated)
   }
 
   const model = editor?.model
-  const locked = busy || loading || editor !== null || importing || openFiles !== null || openHistory !== null || openLabels !== null || openPreview !== null
+  const anyOpen = panel !== null
+  const locked = busy || loading || editor !== null || importing || anyOpen
+  const listed = results?.items ?? []
+  const cards = linked && linked.id === openId && !listed.some((item) => item.id === openId) ? [linked, ...listed] : listed
   return (
     <section aria-labelledby="library-title" aria-busy={loading && !busy} className={loading && !busy ? 'refreshing' : undefined}>
       <div className="library-head">
         <h2 id="library-title">Your library</h2>
         <div className="toolbar">
           {!collectionsSlot && !editor && !importing && <button type="button" className="icon-button" aria-label="Manage collections and tags" title="Manage collections and tags" onClick={() => setManaging(true)}><Settings2 size={16} aria-hidden="true" /></button>}
-          {!editor && !importing && <button type="button" disabled={busy || loading || (openFiles !== null || openHistory !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setImporting(true) }}><Upload size={16} aria-hidden="true" />Import</button>}
-          {!editor && !importing && <button type="button" className="primary" disabled={busy || loading || (openFiles !== null || openHistory !== null || openLabels !== null)} onClick={() => { setError(''); setNotice(''); setEditor({}) }}><Plus size={16} aria-hidden="true" />New model</button>}
+          {!editor && !importing && <button type="button" disabled={busy || loading || anyOpen} onClick={() => { setError(''); setNotice(''); setImporting(true) }}><Upload size={16} aria-hidden="true" />Import</button>}
+          {!editor && !importing && <button type="button" className="primary" disabled={busy || loading || anyOpen} onClick={() => { setError(''); setNotice(''); setEditor({}) }}><Plus size={16} aria-hidden="true" />New model</button>}
         </div>
       </div>
       {dialog}
       {collectionsSlot && createPortal(
         <CollectionNav collections={collectionOptions} selected={filters.collection}
-          onSelect={(id) => { showLibrary?.(); if (!editor && !importing) apply({ ...filters, collection: id }) }}
+          // The sidebar's collections also bring the library back into view: the app shows it when the address has no view.
+          onSelect={(id) => setUrl({ view: null, ...(!editor && !importing ? { ...filterParams({ ...filters, collection: id }), page: null } : {}) })}
           onManage={() => setManaging(true)} />, collectionsSlot)}
       {managing && <Dialog title="Collections and tags" onClose={() => setManaging(false)}>
         <LabelManager refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); void load(page) }} />
       </Dialog>}
       {importing && <ImportPanel refreshSession={refreshSession} close={(changed) => { setImporting(false); if (changed) void load(0) }} />}
       {editor && <ModelForm model={model} busy={busy} uploads={uploads} onSubmit={save} onCancelUploads={() => uploadAbort.current?.abort()} onCancel={() => { setEditor(null); setError('') }} />}
-      {!editor && !importing && <LibraryFilters filters={filters} search={search} active={applied.current !== ''} loading={loading}
+      {!editor && !importing && <LibraryFilters filters={filters} search={search} active={query !== ''} loading={loading}
         collections={collectionOptions} tags={tagOptions} showCollection={!collectionsSlot} onSearchChange={setSearch}
         onSearch={() => apply({ ...filters, q: search.trim() })} onApply={apply} />}
       {!editor && !importing && results !== null && results.items.length > 0 && <BulkBar selected={selected.size} visible={results.items.length}
@@ -299,41 +343,38 @@ export function ModelLibrary({ refreshSession, collectionsSlot, showLibrary }: {
       {!loading && results?.items.length === 0 && (
         <div className="empty-state">
           <Boxes size={32} aria-hidden="true" />
-          <p>{applied.current ? 'No models match your search and filters.' : 'Your library is empty.'}</p>
-          <p className="muted">{applied.current ? 'Try other words, or clear the filters.' : 'Create a model or import a folder of files to get started.'}</p>
+          <p>{query ? 'No models match your search and filters.' : 'Your library is empty.'}</p>
+          <p className="muted">{query ? 'Try other words, or clear the filters.' : 'Create a model or import a folder of files to get started.'}</p>
         </div>
       )}
       <div className="model-grid">
-      {results?.items.map((item) => (
+      {cards.map((item) => {
+        const open = panelFor(item.id)
+        const files = item.draftId && (open === 'files' || open === 'preview')
+        const thumbnailSaved = (version: number) => patchModel(item.id, (entry) => ({ ...entry, thumbnailUpdatedAt: version }))
+        return (
         <ModelCard key={item.id} item={item} disabled={locked} selected={selected.has(item.id)}
-          onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={openFiles === item.id}
-          onFiles={() => { setPreviewFirst(false); setOpenFiles(item.id) }} onPreview={() => { if (item.draftId) { setPreviewFirst(true); setOpenFiles(item.id) } else setOpenPreview(item.id) }} onHistory={() => setOpenHistory(item.id)} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
-          onOrganize={() => setOpenLabels(item.id)} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
-          {openLabels === item.id && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
-            tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => setOpenLabels(null)} />}
-          {openPreview === item.id && <RevisionPreview modelId={item.id} title={item.title} refreshSession={refreshSession}
-            close={() => setOpenPreview(null)}
-            thumbnailSaved={(version) => setResults((current) => current && {
-              ...current,
-              items: current.items.map((entry) => entry.id === item.id ? { ...entry, thumbnailUpdatedAt: version } : entry),
-            })} />}
-          {openHistory === item.id && <RevisionHistory modelId={item.id} title={item.title} refreshSession={refreshSession}
-            close={() => setOpenHistory(null)} changed={() => { void reloadModel(item.id).catch(() => {}) }} />}
-          {item.draftId && openFiles === item.id && <DraftFiles modelId={item.id} draftId={item.draftId} autoPreview={previewFirst}
-            refreshSession={refreshSession} close={() => { setOpenFiles(null); void load(page) }}
-            published={() => { setOpenFiles(null); void load(page) }}
-            thumbnailSaved={(version) => setResults((current) => current && {
-              ...current,
-              items: current.items.map((entry) => entry.id === item.id ? { ...entry, thumbnailUpdatedAt: version } : entry),
-            })} />}
+          onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={!!files}
+          onFiles={() => show(item.id, 'files')} onPreview={() => show(item.id, 'preview')} onHistory={() => show(item.id, 'history')} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
+          onOrganize={() => show(item.id, 'organize')} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
+          {open === 'organize' && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
+            tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => show(null)} />}
+          {open === 'preview' && !item.draftId && <RevisionPreview modelId={item.id} title={item.title} refreshSession={refreshSession}
+            close={() => show(null)} thumbnailSaved={thumbnailSaved} />}
+          {open === 'history' && <RevisionHistory modelId={item.id} title={item.title} refreshSession={refreshSession}
+            close={() => show(null)} changed={() => { void reloadModel(item.id).catch(() => {}) }} />}
+          {files && <DraftFiles modelId={item.id} draftId={item.draftId!} autoPreview={open === 'preview'}
+            refreshSession={refreshSession} close={() => { show(null); void load(page) }}
+            published={() => { show(null); void load(page) }} thumbnailSaved={thumbnailSaved} />}
         </ModelCard>
-      ))}
+        )
+      })}
       </div>
       </>}
       {!editor && !importing && (page > 0 || results?.hasMore) && (
         <nav className="pager" aria-label="Library pages">
-          <button type="button" disabled={locked || page === 0} onClick={() => load(page - 1)}>Previous</button>
-          <button type="button" disabled={locked || !results?.hasMore} onClick={() => load(page + 1)}>Next</button>
+          <button type="button" disabled={locked || page === 0} onClick={() => setUrl({ page: page > 1 ? String(page) : null })}>Previous</button>
+          <button type="button" disabled={locked || !results?.hasMore} onClick={() => setUrl({ page: String(page + 2) })}>Next</button>
         </nav>
       )}
     </section>

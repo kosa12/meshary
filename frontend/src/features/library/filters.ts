@@ -10,3 +10,11 @@ export function queryString(filters: Filters) {
   }
   return params.toString()
 }
+
+/** The filters as the address holds them: the same names as the list endpoint, favorites as "true". */
+export function filtersFrom(params: URLSearchParams): Filters {
+  const get = (key: string) => params.get(key) ?? ''
+  return { q: get('q'), collection: get('collection'), tag: get('tag'), format: get('format'), favorite: get('favorite') === 'true', sort: get('sort') }
+}
+
+export const filterParams = (filters: Filters) => ({ ...filters, favorite: filters.favorite ? 'true' : null })

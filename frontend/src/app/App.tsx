@@ -11,12 +11,16 @@ import { AdminOverview, Backups } from '../features/admin'
 import { CredentialsForm, useSession } from '../features/auth'
 import { ModelLibrary } from '../features/library'
 import { hadSession } from '../lib/sessionHint'
+import { setUrl, useUrl } from '../lib/url'
 
 type View = 'library' | 'settings'
 
 export function AuthApp() {
   const { screen, user, busy, error, clearError, refresh, submit, signOut } = useSession()
-  const [view, setView] = useState<View>('library')
+  // The screen and settings section live in the address (?view=settings&section=backups), so refresh, Back and links keep them.
+  const params = useUrl()
+  const view: View = params.get('view') === 'settings' ? 'settings' : 'library'
+  const section = view === 'settings' ? params.get('section') : null
   const [collectionsSlot, setCollectionsSlot] = useState<HTMLElement | null>(null)
   // The phone layout folds the sidebar into a menu behind a button; on wider screens the menu is always shown.
   const [menuOpen, setMenuOpen] = useState(false)
@@ -42,11 +46,15 @@ export function AuthApp() {
     collectionsSlot.addEventListener('click', close)
     return () => collectionsSlot.removeEventListener('click', close)
   }, [collectionsSlot])
-  const go = (next: View) => { setView(next); setMenuOpen(false) }
+  // The settings page is shown on the next paint; scroll after it is visible. A section the account cannot see leaves the page at its top.
+  const scrollTo = (id: string) => requestAnimationFrame(() => document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  useEffect(() => { if (section && screen === 'signed-in') scrollTo(section) }, [section, screen])
+  const go = (next: View) => { setUrl({ view: next === 'settings' ? 'settings' : null, section: null }); setMenuOpen(false) }
   const goToSection = (id: string) => {
-    go('settings')
-    // The settings page is shown on the next paint; scroll after it is visible.
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    setUrl({ view: 'settings', section: id })
+    setMenuOpen(false)
+    // Choosing the section already in the address changes nothing there, so scroll here as well.
+    scrollTo(id)
   }
   const setup = screen === 'setup'
   if (screen === 'signed-in' && user) {
@@ -54,13 +62,13 @@ export function AuthApp() {
       { id: 'library', label: 'Library', Icon: Boxes },
     ]
     const sections: Array<{ id: string; label: string; Icon: LucideIcon }> = [
-      { id: 'settings-account', label: 'Account', Icon: UserRound },
-      { id: 'settings-users', label: 'Users', Icon: Users },
-      { id: 'settings-appearance', label: 'Appearance', Icon: Palette },
-      { id: 'settings-uploads', label: 'Uploads', Icon: SlidersHorizontal },
-      { id: 'settings-storage', label: 'Storage', Icon: HardDrive },
-      { id: 'settings-backups', label: 'Backups', Icon: DatabaseBackup },
-      { id: 'settings-about', label: 'About', Icon: Info },
+      { id: 'account', label: 'Account', Icon: UserRound },
+      { id: 'users', label: 'Users', Icon: Users },
+      { id: 'appearance', label: 'Appearance', Icon: Palette },
+      { id: 'uploads', label: 'Uploads', Icon: SlidersHorizontal },
+      { id: 'storage', label: 'Storage', Icon: HardDrive },
+      { id: 'backups', label: 'Backups', Icon: DatabaseBackup },
+      { id: 'about', label: 'About', Icon: Info },
     ]
     // Panels stay mounted (hidden) so the library keeps its page, filters and open panels while you visit settings.
     return (
@@ -106,7 +114,7 @@ export function AuthApp() {
           </div>
         </aside>
         <main className="page" inert={menuOpen}>
-          <div hidden={view !== 'library'}><ModelLibrary refreshSession={refresh} collectionsSlot={collectionsSlot} showLibrary={() => setView('library')} /></div>
+          <div hidden={view !== 'library'}><ModelLibrary refreshSession={refresh} collectionsSlot={collectionsSlot} /></div>
           <div className="settings" hidden={view !== 'settings'}>
             <header className="settings-header">
               <h2 className="page-title">Settings</h2>
@@ -115,9 +123,9 @@ export function AuthApp() {
             {user.role === 'ADMIN' && (
               <nav className="settings-nav" aria-label="Settings sections">
                 {sections.map(({ id, label, Icon }) => (
-                  <a key={id} href={`#${id}`} className="nav-item" onClick={(event) => {
+                  <a key={id} href={`?view=settings&section=${id}`} className="nav-item" onClick={(event) => {
                     event.preventDefault()
-                    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    goToSection(id)
                   }}><Icon size={18} aria-hidden="true" />{label}</a>
                 ))}
               </nav>
