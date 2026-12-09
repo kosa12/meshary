@@ -5,6 +5,9 @@
   --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  /* Motion settles on a spring with a small overshoot, sampled from SPRING in features/viewer/spring.ts (response 0.45 s, damping 0.75). */
+  --ease-spring: linear(0, 0.036, 0.116, 0.221, 0.336, 0.452, 0.556, 0.655, 0.742, 0.815, 0.874, 0.922, 0.958, 0.984, 1.003, 1.015, 1.022, 1.026, 1.027, 1.026, 1.024, 1.021, 1.018, 1.015, 1.012, 1.009, 1.007, 1.005, 1.003, 1.002, 1.001, 1, 1, 1, 0.999, 0.999, 0.999, 0.999, 0.999, 0.999, 1);
+  --dur-spring: 760ms;
   --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
   --container: 1200px; --gutter: 32px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
@@ -12,6 +15,8 @@
   --color-paper: #e9edec; --color-paper-2: #d3dad9; --color-paper-3: #c1cac9;
   /* Behind slicer plate pictures in both themes: they are transparent and often dark filament. */
   --color-slicer-plate: #d4d8dc;
+  /* A thin dark edge around the parts in those pictures, so white filament does not fade into the grey. */
+  --plate-part-edge: drop-shadow(0 0 1px rgb(0 0 0 / 0.55)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.25));
   --color-plate: #fbfcfb;
   /* The 3D viewer: a soft grey like a slicer's, so white and light filament stand out from it. */
   --color-viewport: #c3c9ce;

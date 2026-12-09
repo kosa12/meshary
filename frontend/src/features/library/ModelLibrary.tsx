@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { Boxes, Plus, Settings2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, requireSuccess, write } from '../../api/client'
-import { setUrl, useUrl } from '../../lib/url'
+import { hrefWith, setUrl, useUrl } from '../../lib/url'
 import { uuidV7 } from '../../lib/uuidV7'
 import { upload } from '../files'
 import type { PendingFile, UploadItem } from '../files/types'
@@ -352,9 +352,11 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
         const open = panelFor(item.id)
         const files = item.draftId && (open === 'files' || open === 'preview')
         const thumbnailSaved = (version: number) => patchModel(item.id, (entry) => ({ ...entry, thumbnailUpdatedAt: version }))
+        const href = (next: Panel) => hrefWith({ model: item.id, panel: next })
         return (
         <ModelCard key={item.id} item={item} disabled={locked} selected={selected.has(item.id)}
           onSelect={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next })} filesOpen={!!files}
+          hrefs={{ preview: href('preview'), files: href('files'), history: href('history'), organize: href('organize') }}
           onFiles={() => show(item.id, 'files')} onPreview={() => show(item.id, 'preview')} onHistory={() => show(item.id, 'history')} onNewDraft={() => void startDraft(item)} onFavorite={() => void toggleFavorite(item)}
           onOrganize={() => show(item.id, 'organize')} onEdit={() => edit(item.id)} onDelete={() => remove(item)}>
           {open === 'organize' && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
