@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AuthApp } from '../../src/app/App'
 import { empty, installFetch, json, page, problem } from '../support/fakeApi'
@@ -100,6 +100,22 @@ describe('AuthApp', () => {
     expect(screen.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByRole('heading', { name: 'Storage overview' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Settings' }).closest('[hidden]')).toBeNull()
+  })
+
+  test('keeps the screen and settings section in the address', async () => {
+    window.history.replaceState(null, '', '/?view=settings&section=storage')
+    installFetch(['GET', /\/me$/, () => owner], ...libraryRoutes)
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    expect(await screen.findByRole('heading', { name: 'Storage overview' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Settings' }).closest('[hidden]')).toBeNull()
+    await user.click(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: 'Backups' }))
+    expect(window.location.search).toBe('?view=settings&section=backups')
+    await user.click(screen.getByRole('button', { name: 'Library' }))
+    expect(window.location.search).toBe('')
+    expect(screen.getByRole('heading', { name: 'Settings', hidden: true }).closest('[hidden]')).not.toBeNull()
+    act(() => window.history.back())
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Settings' }).closest('[hidden]')).toBeNull())
   })
 
   test('lists collections in the phone menu and closes it when one is chosen', async () => {

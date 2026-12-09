@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { ModelLibrary } from '../../../src/features/library'
@@ -310,6 +310,65 @@ describe('ModelLibrary', () => {
     expect(screen.queryByRole('region', { name: 'Revision history of Released' })).toBeNull()
   })
 
+  test('restores the filters, page and open panel from the address, and keeps them in it', async () => {
+    window.history.replaceState(null, '', '/?q=gear&collection=c1&favorite=true&sort=title&page=2&model=b&panel=history')
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision: 2, draftId: null })], true)],
+      ['GET', /\/models\/b\/revisions$/, () => [{ id: 'r2', sequence: 2, changelog: null, publishedAt: 2, fileCount: 1, current: true }]])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    expect(await screen.findByRole('region', { name: 'Revision history of Released' })).toBeTruthy()
+    const query = listed(calls)[0]!.query
+    expect(Object.fromEntries(query)).toEqual({ page: '1', q: 'gear', collection: 'c1', favorite: 'true', sort: 'title' })
+    expect((screen.getByLabelText('Search models') as HTMLInputElement).value).toBe('gear')
+    expect(listed(calls)).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Close history' }))
+    expect(new URLSearchParams(window.location.search).get('model')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('2'))
+    expect(new URLSearchParams(window.location.search).get('page')).toBe('3')
+  })
+
+  test('goes back and forward through pages and panels', async () => {
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'b', title: 'Released', revision: 2, draftId: null })], true)],
+      ['GET', /\/models\/b\/revisions$/, () => []])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByRole('heading', { name: 'Released' })
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('1'))
+    await user.click(screen.getByRole('button', { name: 'History of Released' }))
+    expect(await screen.findByRole('region', { name: 'Revision history of Released' })).toBeTruthy()
+
+    act(() => window.history.back())
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Revision history of Released' })).toBeNull())
+    act(() => window.history.back())
+    await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('0'))
+    expect(window.location.search).toBe('')
+    act(() => window.history.forward())
+    await waitFor(() => expect(listed(calls).at(-1)!.query.get('page')).toBe('1'))
+  })
+
+  test('opens a linked model that is not on the listed page, and says when it is gone', async () => {
+    window.history.replaceState(null, '', '/?model=b&panel=history')
+    installFetch(...labels,
+      ['GET', /\/models$/, () => page([model()])],
+      ['GET', /\/models\/b$/, () => model({ id: 'b', title: 'Elsewhere', revision: 1, draftId: null })],
+      ['GET', /\/models\/b\/revisions$/, () => []],
+      ['GET', /\/models\/gone$/, () => problem(404, 'Not found')])
+    const { unmount } = render(<ModelLibrary refreshSession={noRefresh} />)
+    expect(await screen.findByRole('region', { name: 'Revision history of Elsewhere' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Gear' })).toBeTruthy()
+    unmount()
+
+    window.history.replaceState(null, '', '/?model=gone&panel=files')
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be found')
+    expect(window.location.search).toBe('')
+  })
+
   test('creates a model with files in one step and uploads them into its draft', async () => {
     const calls = installFetch(...labels,
       ['GET', /\/models$/, () => page([])],
@@ -380,16 +439,17 @@ describe('ModelLibrary', () => {
       ['GET', /\/models$/, () => page([model()])])
     const slot = document.createElement('div')
     document.body.append(slot)
-    let shown = 0
+    window.history.replaceState(null, '', '/?view=settings')
     const user = userEvent.setup()
-    render(<ModelLibrary refreshSession={noRefresh} collectionsSlot={slot} showLibrary={() => { shown++ }} />)
+    render(<ModelLibrary refreshSession={noRefresh} collectionsSlot={slot} />)
     const nav = await within(slot).findByRole('navigation', { name: 'Collections' })
     expect(within(nav).getByRole('button', { name: /All models/ }).getAttribute('aria-current')).toBe('true')
     expect(screen.queryByLabelText('Collection')).toBeNull()
     await user.click(await within(nav).findByRole('button', { name: /Shelf/ }))
     await waitFor(() => expect(calls.filter((call) => call.path === '/api/v1/models').at(-1)!.query.get('collection')).toBe('c1'))
     expect(within(nav).getByRole('button', { name: /Shelf/ }).getAttribute('aria-current')).toBe('true')
-    expect(shown).toBe(1)
+    // Choosing a collection from the settings screen brings the library back.
+    expect(window.location.search).toBe('?collection=c1')
     await user.click(within(nav).getByRole('button', { name: /All models/ }))
     await waitFor(() => expect(calls.filter((call) => call.path === '/api/v1/models').at(-1)!.query.get('collection')).toBeNull())
     slot.remove()
