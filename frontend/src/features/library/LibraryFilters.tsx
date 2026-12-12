@@ -1,28 +1,31 @@
+import { useEffect, useState } from 'react'
 import { Search, Star, X } from 'lucide-react'
 import type { LabelRef } from '../labels'
 import { noFilters, type Filters } from './filters'
 
-export function LibraryFilters({ filters, search, active, loading, collections, tags, showCollection = true, onSearchChange, onSearch, onApply }: {
+export function LibraryFilters({ filters, hidden, active, loading, collections, tags, showCollection = true, onApply }: {
   filters: Filters
-  search: string
+  hidden: boolean
   active: boolean
   loading: boolean
   collections: LabelRef[]
   tags: LabelRef[]
   /** False when collections are chosen in the sidebar instead. */
   showCollection?: boolean
-  onSearchChange: (text: string) => void
-  onSearch: () => void
   onApply: (next: Filters) => void
 }) {
+  const [search, setSearch] = useState(filters.q)
+  useEffect(() => setSearch(filters.q), [filters.q])
+  if (hidden) return null
+
   return (
-    <form role="search" className="filters" onSubmit={(event) => { event.preventDefault(); onSearch() }}>
+    <form role="search" className="filters" onSubmit={(event) => { event.preventDefault(); onApply({ ...filters, q: search.trim() }) }}>
       <div className="search-box">
         <Search size={18} aria-hidden="true" />
         <label className="visually-hidden" htmlFor="library-search">Search models</label>
         <input id="library-search" type="search" value={search} maxLength={200} placeholder="Search models"
-          onChange={(event) => onSearchChange(event.target.value)} />
-        {active && <button type="button" className="ghost search-clear" title="Clear search and filters" disabled={loading} onClick={() => { onSearchChange(''); onApply(noFilters) }}>
+          onChange={(event) => setSearch(event.target.value)} />
+        {active && <button type="button" className="ghost search-clear" title="Clear search and filters" disabled={loading} onClick={() => { setSearch(''); onApply(noFilters) }}>
           <X size={14} aria-hidden="true" /><span className="visually-hidden">Clear search and filters</span></button>}
         <button type="submit" disabled={loading}>Search</button>
       </div>

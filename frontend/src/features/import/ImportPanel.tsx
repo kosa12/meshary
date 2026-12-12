@@ -35,8 +35,6 @@ export function ImportPanel({ refreshSession, close }: { refreshSession: () => P
     setPhase('preview')
   }
 
-  const skipped = selection.filter((entry) => !isSupported(entry.path)).length
-
   function update(key: string, patch: Partial<GroupRun>) {
     setRun((current) => current.map((group) => group.key === key ? { ...group, ...patch } : group))
   }
@@ -88,7 +86,7 @@ export function ImportPanel({ refreshSession, close }: { refreshSession: () => P
         </div>
       )}
       {phase === 'preview' && (
-        <ImportPreview groups={groups} mode={mode} skipped={skipped} onMode={(next) => plan(selection, next)}
+        <ImportPreview groups={groups} mode={mode} skipped={selection.filter((entry) => !isSupported(entry.path)).length} onMode={(next) => plan(selection, next)}
           onChange={(key, patch) => setGroups((current) => current.map((group) => group.key === key ? { ...group, ...patch } : group))}
           onStart={() => void execute(startRun(groups.filter((group) => group.included && group.title.trim() !== '')))}
           onCancel={() => close(false)} />

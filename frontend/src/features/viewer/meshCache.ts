@@ -17,3 +17,7 @@ export function cacheMesh(key: string, mesh: MeshData) {
   meshes.set(key, mesh)
   if (meshes.size > LIMIT) meshes.delete(meshes.keys().next().value!)
 }
+
+export function clearMeshCache() {
+  meshes.clear()
+}

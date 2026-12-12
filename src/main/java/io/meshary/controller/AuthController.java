@@ -2,7 +2,6 @@ package io.meshary.controller;
 
 import io.meshary.exception.InvalidAccountDetailsException;
 import io.meshary.exception.SetupClosedException;
-import io.meshary.model.AccountPrincipal;
 import io.meshary.model.CsrfResponse;
 import io.meshary.model.CurrentUser;
 import io.meshary.model.SetupStatus;
@@ -11,7 +10,6 @@ import io.meshary.service.AuthAccounts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,9 +51,7 @@ class AuthController {
     }
 
     @GetMapping("/me")
-    CurrentUser me(@AuthenticationPrincipal AccountPrincipal principal) {
-        return new CurrentUser(principal.getId(), accounts.currentUsername(principal), principal.getRole(),
-                accounts.meshColor(principal.getId()));
+    CurrentUser me(@RequestAttribute("mesharyUser") CurrentUser current) {
+        return current;
     }
-
 }

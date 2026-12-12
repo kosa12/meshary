@@ -32,12 +32,26 @@ public class ModelRepository {
 
     /** Ids of the owner's models that pass the filter, in the requested order. */
     public List<UUID> ids(UUID owner, ModelFilter filter, long offset, int limit) {
-        var sql = new StringBuilder("SELECT m.id FROM models m");
+        if (filter.sort() == ModelFilter.Sort.RELEVANCE && !filter.favorite() && filter.collection() == null
+                && filter.tag() == null && filter.extensions() == null) {
+            return database.resultQuery("""
+                    SELECT d.model_id FROM model_search JOIN model_search_docs d ON d.doc_id = model_search.rowid
+                    WHERE d.owner_id = ? AND model_search MATCH ?
+                    ORDER BY bm25(model_search, 10.0, 2.0, 5.0, 1.0), d.updated_at DESC, d.model_id LIMIT ? OFFSET ?
+                    """, owner.toString(), filter.match(), limit, offset)
+                    .fetch(row -> UUID.fromString(row.get(0, String.class)));
+        }
+        // Sorting a small set beats probing every model. For dense favorites keep the ordered model index.
+        boolean favoritesFirst = filter.favorite() && filter.match() == null && database.selectOne().from(MODEL_FAVORITES)
+                .where(MODEL_FAVORITES.OWNER_ID.eq(owner.toString())).limit(1).offset(256).fetchOne() == null;
+        var sql = new StringBuilder(favoritesFirst
+                ? "SELECT m.id FROM model_favorites f CROSS JOIN models m ON m.id = f.model_id AND m.owner_id = f.owner_id"
+                : "SELECT m.id FROM models m");
         var args = new ArrayList<>();
         if (filter.match() != null) {
             sql.append(" JOIN model_search_docs d ON d.model_id = m.id JOIN model_search ON model_search.rowid = d.doc_id");
         }
-        sql.append(" WHERE m.owner_id = ?");
+        sql.append(favoritesFirst ? " WHERE f.owner_id = ?" : " WHERE m.owner_id = ?");
         args.add(owner.toString());
         if (filter.match() != null) {
             sql.append(" AND model_search MATCH ?");
@@ -56,8 +70,8 @@ public class ModelRepository {
             args.add(label.toString());
             args.add(kind);
         });
-        if (filter.favorite()) {
-            sql.append(" AND EXISTS (SELECT 1 FROM model_favorites f WHERE f.model_id = m.id)");
+        if (filter.favorite() && !favoritesFirst) {
+            sql.append(" AND EXISTS (SELECT 1 FROM model_favorites f WHERE f.model_id = m.id AND f.owner_id = m.owner_id)");
         }
         if (filter.extensions() != null) {
             sql.append(" AND EXISTS (SELECT 1 FROM revision_files rf WHERE rf.model_id = m.id AND rf.revision_id ="
@@ -91,19 +105,26 @@ public class ModelRepository {
                 .fetch(row -> UUID.fromString(row.value1())));
     }
 
-    /** Idempotent. Returns false when the owner has no such model. */
-    public boolean setFavorite(UUID owner, UUID id, boolean favorite) {
-        if (!exists(owner, id)) {
-            return false;
-        }
-        if (favorite) {
-            database.insertInto(MODEL_FAVORITES, MODEL_FAVORITES.MODEL_ID, MODEL_FAVORITES.OWNER_ID, MODEL_FAVORITES.CREATED_AT)
-                    .values(id.toString(), owner.toString(), System.currentTimeMillis()).onConflictDoNothing().execute();
-        } else {
-            database.deleteFrom(MODEL_FAVORITES).where(MODEL_FAVORITES.OWNER_ID.eq(owner.toString())
-                    .and(MODEL_FAVORITES.MODEL_ID.eq(id.toString()))).execute();
-        }
-        return true;
+    public Set<UUID> setFavorites(UUID owner, List<UUID> ids, boolean favorite) {
+        return database.transactionResult(configuration -> {
+            var sql = configuration.dsl();
+            var owned = sql.select(MODELS.ID).from(MODELS).where(MODELS.OWNER_ID.eq(owner.toString())
+                    .and(MODELS.ID.in(ids.stream().map(UUID::toString).toList()))).fetchSet(MODELS.ID);
+            if (owned.isEmpty()) {
+                return Set.of();
+            }
+            if (favorite) {
+                var insert = sql.insertInto(MODEL_FAVORITES, MODEL_FAVORITES.MODEL_ID, MODEL_FAVORITES.OWNER_ID,
+                        MODEL_FAVORITES.CREATED_AT);
+                long now = System.currentTimeMillis();
+                owned.forEach(id -> insert.values(id, owner.toString(), now));
+                insert.onConflictDoNothing().execute();
+            } else {
+                sql.deleteFrom(MODEL_FAVORITES).where(MODEL_FAVORITES.OWNER_ID.eq(owner.toString())
+                        .and(MODEL_FAVORITES.MODEL_ID.in(owned))).execute();
+            }
+            return owned.stream().map(UUID::fromString).collect(java.util.stream.Collectors.toSet());
+        });
     }
 
     public List<LibraryModel> findAll(UUID owner, List<UUID> ids) {

@@ -48,6 +48,6 @@ class RevisionHistoryController {
     @GetMapping("/{revision}/files/{file}")
     void download(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model,
             @PathVariable UUID revision, @PathVariable UUID file, HttpServletResponse response) throws IOException {
-        FileResponses.sendPublished(files.openPublished(principal.getId(), model, revision, file), response);
+        FileResponses.send(files.openPublished(principal.getId(), model, revision, file), response);
     }
 }

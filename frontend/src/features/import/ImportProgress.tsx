@@ -1,4 +1,5 @@
-import { summarize, type GroupRun } from './runner'
+import { memo } from 'react'
+import { summarize, type GroupRun, type GroupStatus } from './runner'
 
 const labels = {
   pending: 'Waiting', running: 'Importing…', finished: 'Finished', done: 'Imported', partial: 'Some files failed', failed: 'Failed', cancelled: 'Cancelled',
@@ -23,17 +24,7 @@ export function ImportProgress({ groups, running, onCancel, onRetry, onDone }: {
       </p>
       <progress max={groups.length} value={finished} aria-label="Import progress" />
       <ul aria-label="Import results" className="import-list">
-        {groups.map((group, index) => (
-          <li key={group.key} className="import-row">
-            <strong>{group.title}</strong> {labels[statuses[index]]}
-            {group.error && <span role="alert"> {group.error}</span>}
-            {group.files.some((file) => file.status === 'failed' || file.status === 'cancelled') && (
-              <ul>{group.files.filter((file) => file.status === 'failed' || file.status === 'cancelled').map((file) => (
-                <li key={file.id} className="file-path">{file.path}: {file.status === 'cancelled' ? 'not uploaded (cancelled)' : file.detail}</li>
-              ))}</ul>
-            )}
-          </li>
-        ))}
+        {groups.map((group, index) => <ImportResult key={group.key} group={group} status={statuses[index]} />)}
       </ul>
       <div className="model-actions">
         {running && <button type="button" onClick={onCancel}>Cancel import</button>}
@@ -43,3 +34,18 @@ export function ImportProgress({ groups, running, onCancel, onRetry, onDone }: {
     </div>
   )
 }
+
+const ImportResult = memo(function ImportResult({ group, status }: { group: GroupRun; status: GroupStatus }) {
+  const issues = group.files.filter((file) => file.status === 'failed' || file.status === 'cancelled')
+  return (
+    <li className="import-row">
+      <strong>{group.title}</strong> {labels[status]}
+      {group.error && <span role="alert"> {group.error}</span>}
+      {issues.length > 0 && (
+        <ul>{issues.map((file) => (
+          <li key={file.id} className="file-path">{file.path}: {file.status === 'cancelled' ? 'not uploaded (cancelled)' : file.detail}</li>
+        ))}</ul>
+      )}
+    </li>
+  )
+})

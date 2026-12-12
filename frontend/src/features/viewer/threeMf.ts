@@ -37,11 +37,10 @@ class ThreeMfError extends Error {}
 const fail = (message: string) => new ThreeMfError(message)
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const tagPattern = /<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/g
-const attributePattern = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
 function decodeText(value: string) {
+  if (!value.includes('&')) return value
   return value.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);/g, (whole, name: string) => {
     if (name[0] !== '#') return entities[name] ?? whole
     const code = name[1] === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)
@@ -61,9 +60,14 @@ function readXml(bytes: Uint8Array) {
 }
 
 function* tags(xml: string): Generator<Tag> {
-  for (const [, slash, qualified, attributes] of xml.matchAll(tagPattern)) {
+  const tagPattern = /<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/g
+  const attributePattern = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+  let tag, field
+  while ((tag = tagPattern.exec(xml))) {
+    const [, slash, qualified, attributes] = tag
     const attrs: Record<string, string> = {}
-    for (const [, key, double, single] of attributes.matchAll(attributePattern)) {
+    while ((field = attributePattern.exec(attributes))) {
+      const [, key, double, single] = field
       attrs[key.slice(key.indexOf(':') + 1)] = decodeText(double ?? single)
     }
     yield { name: qualified.slice(qualified.indexOf(':') + 1), attrs, closing: slash === '/' }
@@ -434,12 +438,15 @@ export function parseThreeMf(data: ArrayBuffer): ThreeMf {
 
   // Items are written plate by plate, so each plate is one run of triangles; items on no plate come last.
   const settings = plateSettings(archive[MODEL_SETTINGS])
+  const plateByInstance = new Map<string, number>()
+  settings.forEach(({ instances }, plate) => {
+    for (const key of instances) if (!plateByInstance.has(key)) plateByInstance.set(key, plate)
+  })
   const seen = new Map<string, number>()
   const placed = root.items.map((item) => {
     const instance = seen.get(item.id) ?? 0
     seen.set(item.id, instance + 1)
-    const plate = settings.findIndex((entry) => entry.instances.has(`${item.id}:${instance}`))
-    return { item, plate: plate === -1 ? settings.length : plate }
+    return { item, plate: plateByInstance.get(`${item.id}:${instance}`) ?? settings.length }
   }).filter(({ item }) => item.printable).sort((first, second) => first.plate - second.plate)
   const ranges = settings.map(() => ({ start: 0, count: 0 }))
   const traverse = () => {

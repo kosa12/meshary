@@ -1,6 +1,3 @@
-import { Mesh } from 'three'
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
-import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { checkPreviewSize, MAX_SOURCE_TRIANGLES, MAX_TRIANGLES, SIMPLIFIED_TRIANGLES, TRIANGLE_LIMIT_MESSAGE, type MeshData, type ParsedFormat, type Plate, type ThreeMfInfo } from './meshPreview'
 import { simplifyMesh } from './simplifyMesh'
 import { parseThreeMf } from './threeMf'
@@ -20,15 +17,21 @@ function checkTriangleLimit(count: number) {
 }
 
 function stlPositions(data: ArrayBuffer) {
-  const loader = new STLLoader()
   if (data.byteLength < 84) throw new Error('The STL file is incomplete.')
-  const binaryFaces = new DataView(data).getUint32(80, true)
+  const view = new DataView(data)
+  const binaryFaces = view.getUint32(80, true)
   const binarySize = 84 + 50 * binaryFaces
   // Some exporters pad a binary STL; extra bytes are fine unless the file clearly is ASCII ("solid" followed by a facet).
   const looksAscii = /^\s*solid[\s\S]*\bfacet\b/.test(new TextDecoder('latin1').decode(new Uint8Array(data, 0, Math.min(data.byteLength, 1024))))
   if (data.byteLength === binarySize || (data.byteLength > binarySize && !looksAscii)) {
     checkTriangleLimit(binaryFaces)
-    return loader.parse(data.byteLength === binarySize ? data : data.slice(0, binarySize)).getAttribute('position').array
+    // Skip the stored normals and attributes. The viewer recomputes normals from the final mesh.
+    const positions = new Float32Array(binaryFaces * 9)
+    let at = 0
+    for (let face = 84; face < binarySize; face += 50) {
+      for (let offset = 12; offset < 48; offset += 4) positions[at++] = view.getFloat32(face + offset, true)
+    }
+    return positions
   }
 
   const text = decode(data).trimStart()
@@ -38,6 +41,7 @@ function stlPositions(data: ArrayBuffer) {
   let triangles = 0
   let vertices: number | undefined
   let inSolid = false
+  const positions: number[] = []
   for (const [, token, rest] of text.matchAll(/^[ \t]*(solid|endsolid|facet|vertex|endfacet)\b([^\r\n]*)/gm)) {
     switch (token) {
       case 'solid':
@@ -50,11 +54,13 @@ function stlPositions(data: ArrayBuffer) {
         checkTriangleLimit(++triangles)
         break
       case 'vertex': {
-        const coordinates = rest.trim().split(/\s+/)
+        const coordinates = rest.trim().split(/\s+/).map(Number)
         if (vertices === undefined || coordinates.length !== 3 ||
-            coordinates.some((coordinate) => coordinate === '' || !Number.isFinite(Number(coordinate)))) {
+            coordinates.some((coordinate) => !Number.isFinite(coordinate))) {
           throw new Error('The STL has an invalid vertex.')
         }
+        if (vertices === 3) throw new Error('Each STL facet must contain three vertices.')
+        positions.push(coordinates[0], coordinates[1], coordinates[2])
         vertices++
         break
       }
@@ -69,17 +75,16 @@ function stlPositions(data: ArrayBuffer) {
     }
   }
   if (inSolid || !triangles) throw new Error('The STL has no complete triangle mesh.')
-  const positions = loader.parse(new TextEncoder().encode(text).buffer).getAttribute('position').array
-  if (positions.length !== triangles * 9) throw new Error('The STL vertex count does not match its facets.')
-  return positions
+  return new Float32Array(positions)
 }
 
 function objPositions(data: ArrayBuffer) {
   const text = decode(data).replace(/\r\n/g, '\n').replace(/\\\n/g, '')
-  const geometry: string[] = []
+  const points: number[] = []
+  const corners: number[] = []
   let vertices = 0
   let triangles = 0
-  // Only positions and face indices reach OBJLoader. Material and texture references are discarded.
+  // Resolve relative indices at the face, before later vertices change their meaning.
   for (const [, directive, content] of text.matchAll(/^[ \t]*(v|f)[ \t]+([^\r\n#]*)/gm)) {
     if (content.length > 16_384) throw new Error('The OBJ has a vertex or face line that is too long to preview.')
     const values = content.trim().split(/\s+/)
@@ -89,26 +94,32 @@ function objPositions(data: ArrayBuffer) {
         throw new Error('The OBJ has an invalid vertex.')
       }
       if (++vertices > MAX_SOURCE_TRIANGLES * 3) throw new Error('The OBJ has too many vertices to preview.')
-      geometry.push(`v ${coordinates.join(' ')}`)
+      points.push(coordinates[0], coordinates[1], coordinates[2])
     } else {
       if (values.length < 3) throw new Error('Each OBJ face needs at least three vertices.')
       triangles += values.length - 2
       checkTriangleLimit(triangles)
       const indices = values.map((value) => {
-        const index = value.split('/', 1)[0]
+        const slash = value.indexOf('/')
+        const index = slash < 0 ? value : value.slice(0, slash)
         const position = Number(index)
         if (!/^[+-]?\d+$/.test(index) || !position || Math.abs(position) > vertices) {
           throw new Error('The OBJ refers to a vertex outside the file.')
         }
-        return position
+        return (position < 0 ? vertices + position : position - 1) * 3
       })
-      geometry.push(`f ${indices.join(' ')}`)
+      for (let i = 2; i < indices.length; i++) corners.push(indices[0], indices[i - 1], indices[i])
     }
   }
   if (!triangles) throw new Error('The OBJ contains no polygon faces to preview.')
-  const mesh = new OBJLoader().parse(geometry.join('\n')).children[0]
-  if (!(mesh instanceof Mesh)) throw new Error('The OBJ contains no triangle mesh to preview.')
-  return mesh.geometry.getAttribute('position').array
+  const positions = new Float32Array(triangles * 9)
+  let at = 0
+  for (const index of corners) {
+    positions[at++] = points[index]
+    positions[at++] = points[index + 1]
+    positions[at++] = points[index + 2]
+  }
+  return positions
 }
 
 function hasSurface(positions: Float32Array) {
@@ -128,31 +139,38 @@ export function parseMesh(format: ParsedFormat, data: ArrayBuffer): MeshData {
   checkPreviewSize(data.byteLength)
   const threeMf = format === '3mf' ? parseThreeMf(data) : undefined
   const original = threeMf?.positions ?? (format === 'stl' ? stlPositions(data) : objPositions(data))
-  return normalizeMesh(original, threeMf ? 'mm' : null, threeMf?.info, threeMf?.colors)
+  return normalizeMesh(original, threeMf ? 'mm' : null, threeMf?.info, threeMf?.colors, true)
 }
 
-export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'], threeMf?: ThreeMfInfo, colors?: Float32Array<ArrayBuffer>): MeshData {
+/** Only parsers that own their entire vertex buffer may normalize in place. */
+export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'], threeMf?: ThreeMfInfo,
+  colors?: Float32Array<ArrayBuffer>, inPlace = false): MeshData {
   if (original.length === 0 || original.length % 9 !== 0) throw new Error('This file has no complete triangle mesh.')
   const triangles = original.length / 9
   checkTriangleLimit(triangles)
 
-  const min = [Infinity, Infinity, Infinity]
-  const max = [-Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < original.length; i++) {
-    const axis = i % 3
-    const value = original[i]
-    if (!Number.isFinite(value)) throw new Error('The mesh contains a non-finite vertex.')
-    min[axis] = Math.min(min[axis], value)
-    max[axis] = Math.max(max[axis], value)
+  let minX = Infinity, minY = Infinity, minZ = Infinity
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
+  for (let i = 0; i < original.length; i += 3) {
+    const x = original[i], y = original[i + 1], z = original[i + 2]
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    minZ = Math.min(minZ, z)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+    maxZ = Math.max(maxZ, z)
   }
-  const dimensions: MeshData['dimensions'] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]]
+  const dimensions: MeshData['dimensions'] = [maxX - minX, maxY - minY, maxZ - minZ]
   const scale = Math.max(...dimensions)
+  if (!Number.isFinite(scale)) throw new Error('The mesh contains a non-finite vertex.')
   if (scale === 0) throw new Error('All mesh vertices are at the same point.')
 
-  const positions = new Float32Array(original.length)
-  for (let i = 0; i < positions.length; i++) {
-    const axis = i % 3
-    positions[i] = (2 * (original[i] - min[axis]) - dimensions[axis]) / scale
+  const positions = inPlace && original instanceof Float32Array && original.buffer instanceof ArrayBuffer
+    ? original as Float32Array<ArrayBuffer> : new Float32Array(original.length)
+  for (let i = 0; i < original.length; i += 3) {
+    positions[i] = (2 * (original[i] - minX) - dimensions[0]) / scale
+    positions[i + 1] = (2 * (original[i + 1] - minY) - dimensions[1]) / scale
+    positions[i + 2] = (2 * (original[i + 2] - minZ) - dimensions[2]) / scale
   }
   if (!hasSurface(positions)) throw new Error('The mesh contains no triangles with a surface.')
   const plates = threeMf?.plates ?? []
@@ -172,7 +190,7 @@ function simplifyByPlate(positions: Float32Array<ArrayBuffer>, colors: Float32Ar
   const end = plates.reduce((last, plate) => Math.max(last, plate.start + plate.count), 0)
   const runs = [...plates, { start: end, count: total - end }].map(({ start, count }) => {
     const target = Math.max(12, Math.floor(SIMPLIFIED_TRIANGLES * count / total))
-    return simplifyMesh(positions.slice(start * 9, (start + count) * 9), target, colors?.slice(start * 9, (start + count) * 9))
+    return simplifyMesh(positions.subarray(start * 9, (start + count) * 9), target, colors?.subarray(start * 9, (start + count) * 9))
   })
   const length = runs.reduce((sum, run) => sum + run.positions.length, 0)
   const joined = new Float32Array(length)
@@ -192,7 +210,7 @@ function simplifyByPlate(positions: Float32Array<ArrayBuffer>, colors: Float32Ar
 export function plateMesh(mesh: MeshData, plate: Plate): MeshData {
   const from = plate.start * 9
   const to = (plate.start + plate.count) * 9
-  const part = normalizeMesh(mesh.positions.slice(from, to), mesh.unit, undefined, mesh.colors?.slice(from, to))
+  const part = normalizeMesh(mesh.positions.subarray(from, to), mesh.unit, undefined, mesh.colors?.slice(from, to))
   // Positions span [-1, 1] over the whole file's largest side, so a length of 2 is that side in millimeters.
   const millimeters = Math.max(...mesh.dimensions) / 2
   return {

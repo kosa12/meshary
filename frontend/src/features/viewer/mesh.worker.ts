@@ -39,7 +39,7 @@ self.onmessage = async (event: MessageEvent<MeshRequest>) => {
       // Loaded only for STEP files, so the 7 MB WASM runtime is never fetched for other formats.
       const [{ loadOcct }, { stepMesh }] = await Promise.all([import('./occtLoader'), import('./stepGeometry')])
       const step = stepMesh(await loadOcct(), data)
-      mesh = normalizeMesh(step.positions, 'mm', undefined, step.colors)
+      mesh = normalizeMesh(step.positions, 'mm', undefined, step.colors, true)
     } else {
       mesh = parseMesh(format, data)
     }

@@ -14,10 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/**
- * Applies one action to several of an owner's models. Each model is handled on its own through the same services
- * as the single-model endpoints, so ownership is checked per model and one failure never undoes the others.
- */
+/** Preserves request order and reports failures individually. */
 @Slf4j
 @Service
 public class BulkModels {
@@ -41,6 +38,16 @@ public class BulkModels {
         var label = action.labelKind() == null ? null : parseLabel(labelId);
         if (label != null && !labelRepository.exists(owner, action.labelKind(), label)) {
             throw new LabelNotFoundException();
+        }
+        if (action == BulkAction.FAVORITE || action == BulkAction.UNFAVORITE) {
+            try {
+                var owned = library.setFavorites(owner, ids, action == BulkAction.FAVORITE);
+                return BulkResult.of(ids.stream().map(id -> owned.contains(id)
+                        ? new BulkResult.Item(id, true, null)
+                        : new BulkResult.Item(id, false, "model_not_found")).toList());
+            } catch (org.jooq.exception.DataAccessException failure) {
+                log.warn("Bulk favorite transaction failed, retrying individually", failure);
+            }
         }
         return BulkResult.of(ids.stream().map(id -> applyTo(owner, action, id, label)).toList());
     }

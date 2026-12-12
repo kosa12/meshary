@@ -80,12 +80,14 @@ describe('DraftFiles', () => {
 
   test('uploads chosen files one by one with the path header and reloads the list', async () => {
     let uploaded = false
-    installFetch(['GET', /\/drafts\/d1\/files$/, () => uploaded ? [stored()] : []])
+    const calls = installFetch(['GET', /\/drafts\/d1\/files$/, () => uploaded ? [stored()] : []],
+      ['GET', /\/models\/m1$/, () => ({ thumbnailUpdatedAt: null })])
     FakeXhr.outcome = (xhr) => { uploaded = true; xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 }); xhr.finish(201) }
     render(<DraftFiles {...props} />)
     await screen.findByText('No files in this draft.')
     pick('Choose files', new File(['solid'], 'gear.stl'), new File(['v 0 0 0'], 'cube.obj'))
     expect(await screen.findByRole('link', { name: 'parts/gear.stl' })).toBeTruthy()
+    expect(calls.filter((call) => call.path.endsWith('/files'))).toHaveLength(2)
     expect(FakeXhr.instances.map((xhr) => xhr.method)).toEqual(['PUT', 'PUT'])
     expect(FakeXhr.instances.map((xhr) => decodeURIComponent(xhr.headers['x-meshary-path']))).toEqual(['gear.stl', 'cube.obj'])
     expect(FakeXhr.instances[0].headers['x-csrf-token']).toBe('token')

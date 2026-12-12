@@ -87,7 +87,7 @@ export async function runGroup(group: GroupRun, change: Change, changeFile: File
     }
   }
   // Best effort; a thumbnail the user already has is kept, and failures are silent.
-  if (!signal.aborted && group.files.some((file) => file.status !== 'failed')) await ensureThumbnail(modelId, draftId, signal)
+  if (!signal.aborted && group.files.some((file) => file.status !== 'failed')) await ensureThumbnail(modelId, draftId, { signal })
   change(group.key, { status: 'finished' })
 }
 

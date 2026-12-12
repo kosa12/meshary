@@ -121,6 +121,10 @@ public class ModelThumbnails implements InitializingBean {
         }
     }
 
+    boolean hasDirectory(UUID owner) {
+        return Files.isDirectory(root, NOFOLLOW_LINKS) && Files.isDirectory(root.resolve(owner.toString()), NOFOLLOW_LINKS);
+    }
+
     // Called with model IDs already scoped to the owner by the library repository.
     @Nullable Long updatedAt(UUID owner, UUID model) {
         var target = path(owner, model);

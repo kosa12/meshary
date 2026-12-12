@@ -23,31 +23,39 @@ describe('ensureThumbnail', () => {
   test('draws a thumbnail from the first previewable file and saves it only if missing', async () => {
     const calls = installFetch(...routes(null))
     const loaded: string[] = []
-    expect(await ensureThumbnail('m1', 'd1', undefined, tools(loaded))).toEqual({ result: 'created', updatedAt: 42 })
+    expect(await ensureThumbnail('m1', 'd1', { tools: tools(loaded) })).toEqual({ result: 'created', updatedAt: 42 })
     expect(loaded).toHaveLength(1)
     expect(loaded[0]).toMatch(/\/files\/f2$/)
     expect(calls.find((call) => call.method === 'PUT')!.query.get('onlyIfMissing')).toBe('true')
   })
 
+  test('uses the freshly loaded draft without requesting it a second time', async () => {
+    const calls = installFetch(...routes(null))
+    const loaded: string[] = []
+    expect(await ensureThumbnail('m1', 'd1', { files, tools: tools(loaded) })).toEqual({ result: 'created', updatedAt: 42 })
+    expect(loaded).toEqual(['/api/v1/models/m1/drafts/d1/files/f2'])
+    expect(calls.some((call) => call.path.endsWith('/files'))).toBe(false)
+  })
+
   test('does nothing when the model already has a thumbnail', async () => {
     const calls = installFetch(...routes(7))
-    expect(await ensureThumbnail('m1', 'd1', undefined, tools())).toEqual({ result: 'exists' })
+    expect(await ensureThumbnail('m1', 'd1', { tools: tools() })).toEqual({ result: 'exists' })
     expect(calls.some((call) => call.method === 'PUT')).toBe(false)
   })
 
   test('reports exists when the server kept a thumbnail chosen in the meantime', async () => {
     installFetch(...routes(null, false))
-    expect(await ensureThumbnail('m1', 'd1', undefined, tools())).toEqual({ result: 'exists' })
+    expect(await ensureThumbnail('m1', 'd1', { tools: tools() })).toEqual({ result: 'exists' })
   })
 
   test('has nothing to draw without a previewable file, and never throws on failures', async () => {
     installFetch(['GET', /\/models\/m1$/, () => json({ thumbnailUpdatedAt: null })], ['GET', /\/files$/, () => json([files[0]])])
-    expect(await ensureThumbnail('m1', 'd1', undefined, tools())).toEqual({ result: 'no-file' })
+    expect(await ensureThumbnail('m1', 'd1', { tools: tools() })).toEqual({ result: 'no-file' })
     installFetch(['GET', /\/models\/m1$/, () => problem(500, 'down')])
-    expect(await ensureThumbnail('m1', 'd1', undefined, tools())).toEqual({ result: 'failed' })
+    expect(await ensureThumbnail('m1', 'd1', { tools: tools() })).toEqual({ result: 'failed' })
     installFetch(...routes(null))
     const broken: ThumbnailTools = { load: async () => { throw new Error('bad mesh') }, render: async () => new Blob() }
-    expect(await ensureThumbnail('m1', 'd1', undefined, broken)).toEqual({ result: 'failed' })
+    expect(await ensureThumbnail('m1', 'd1', { tools: broken })).toEqual({ result: 'failed' })
   })
 })
 

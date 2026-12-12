@@ -8,7 +8,9 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.UUID;
 
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -19,6 +21,24 @@ class ModelFilterTest extends HttpIntegrationTest {
 
     private static final JsonMapper JSON = new JsonMapper();
     private static final String BOUNDARY = "filter-test";
+
+    @Test
+    void favoritePlansKeepTheSameOrderAcrossPages(@Autowired DSLContext sql) throws Exception {
+        try (var admin = browser(); var owner = member(admin)) {
+            var account = read(get(owner, ME), 200).path("id").asString();
+            sql.execute("""
+                    WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<257)
+                    INSERT INTO models(id,owner_id,title,created_at,updated_at)
+                    SELECT printf('%08d-0000-0000-0000-000000000000',i),?,'Item '||i,i,i FROM seq
+                    """, account);
+            sql.execute("INSERT INTO model_favorites SELECT id,owner_id,created_at FROM models WHERE owner_id=?", account);
+            assertThat(titles(owner, "favorite=true&page=5")).containsExactly(
+                    "Item 7", "Item 6", "Item 5", "Item 4", "Item 3", "Item 2", "Item 1");
+            sql.execute("DELETE FROM model_favorites WHERE owner_id=? AND created_at=1", account);
+            assertThat(titles(owner, "favorite=true&page=5")).containsExactly(
+                    "Item 7", "Item 6", "Item 5", "Item 4", "Item 3", "Item 2");
+        }
+    }
 
     @Test
     void favoritesAreIdempotentPrivateAndShownOnModels() throws Exception {
