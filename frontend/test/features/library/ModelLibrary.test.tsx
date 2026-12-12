@@ -103,6 +103,18 @@ describe('ModelLibrary', () => {
     expect(await screen.findByText('Model deleted.')).toBeTruthy()
   })
 
+  test('keeps unsent search text while editing without fetching another page', async () => {
+    const calls = installFetch(...labels, ['GET', /\/models$/, () => page([model()])])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await screen.findByRole('heading', { name: 'Gear' })
+    await user.type(screen.getByLabelText('Search models'), 'new gear')
+    await user.click(screen.getByRole('button', { name: 'New model' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect((screen.getByLabelText('Search models') as HTMLInputElement).value).toBe('new gear')
+    expect(listed(calls)).toHaveLength(1)
+  })
+
   test('searches and filters through query parameters and clears them again', async () => {
     const calls = installFetch(...labels, ['GET', /\/models$/, () => page([model()])])
     const user = userEvent.setup()

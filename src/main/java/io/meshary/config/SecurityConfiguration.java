@@ -111,9 +111,10 @@ class SecurityConfiguration {
                         .addLogoutHandler((request, response, auth) -> {
                             signIns.revoke(SignInCookie.read(request));
                             signInCookie.clear(response);
-                            // Drops the browser's cached model files (see FileResponses.sendPublished); the browser
-                            // ignores this header on plain HTTP outside localhost.
-                            response.setHeader("Clear-Site-Data", "\"cache\"");
+                            // Older releases cached published downloads for a year. Purge those once per origin.
+                            if (!"1".equals(request.getParameter("legacyCacheCleared"))) {
+                                response.setHeader("Clear-Site-Data", "\"cache\"");
+                            }
                         })
                         .logoutSuccessHandler((request, response, auth) -> {
                             if (auth != null && auth.getPrincipal() instanceof AccountPrincipal principal) {

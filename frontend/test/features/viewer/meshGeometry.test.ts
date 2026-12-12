@@ -51,6 +51,46 @@ f -4/1/1 -3/2/1 -2/3/1 -1/4/1 # comment
     expect(mesh.positions.length).toBe(18)
   })
 
+  test('resolves OBJ faces before later vertices and preserves polygon winding', () => {
+    const mesh = parseMesh('obj', encode(quad + 'f +1 -3/2 -2//4 -1\nv 100 200 300\n'))
+    const explicit = parseMesh('obj', encode(quad + 'f 1 2 3\nf 1 3 4\n'))
+    expect(mesh).toEqual(explicit)
+    expect(mesh.dimensions).toEqual([3, 2, 0])
+  })
+
+  test('skips normals and attributes at each binary STL face boundary', () => {
+    const data = binaryStl(2)
+    const view = new DataView(data)
+    view.setUint16(132, 65535, true)
+    view.setFloat32(134, NaN, true)
+    view.setFloat32(146, -3, true)
+    view.setFloat32(178, 8, true)
+    expect(parseMesh('stl', data).dimensions).toEqual([10, 5, 8])
+    view.setFloat32(178, NaN, true)
+    expect(() => parseMesh('stl', data)).toThrow('non-finite vertex')
+  })
+
+  test('reads multiple ASCII solids, rejects extra vertices and preserves caller-owned positions', () => {
+    const mesh = parseMesh('stl', encode(stl + stl.replace('14 20 30', '2e1 20 30')))
+    expect(mesh.dimensions).toEqual([10, 2, 0])
+    expect(mesh.triangles).toBe(2)
+    expect(() => parseMesh('stl', encode(stl.replace('endloop', 'vertex 0 0 0')))).toThrow('three vertices')
+    const source = new Float32Array([0, 0, 0, 7, 0, 0, 0, 5, 0])
+    const original = source.slice()
+    expect(normalizeMesh(source, null).dimensions).toEqual([7, 5, 0])
+    expect(source).toEqual(original)
+  })
+
+  test('normalizes before rounding high precision input and reuses owned float buffers only on request', () => {
+    const source = [1e9, 0, 0, 1e9 + 1, 0, 0, 1e9, 1, 0]
+    expect(normalizeMesh(source, 'mm').dimensions).toEqual([1, 1, 0])
+    const owned = new Float32Array([0, 0, 0, 5, 0, 0, 0, 3, 0])
+    const copy = normalizeMesh(owned, 'mm')
+    const result = normalizeMesh(owned, 'mm', undefined, undefined, true)
+    expect(result.positions).toBe(owned)
+    expect(result).toEqual(copy)
+  })
+
   test('accepts a binary STL with padding after the last face, but not an ASCII one with a wrong count', () => {
     const padded = new Uint8Array(binaryStl().byteLength + 17)
     padded.set(new Uint8Array(binaryStl()))

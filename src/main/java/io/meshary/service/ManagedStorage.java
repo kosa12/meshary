@@ -15,6 +15,9 @@ final class ManagedStorage {
 
     static void requireDirectory(Path path, boolean create) throws IOException {
         if (create) {
+            if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                return;
+            }
             try {
                 Files.createDirectory(path);
             } catch (FileAlreadyExistsException ignored) {

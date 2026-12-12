@@ -87,7 +87,7 @@ public class AccountManagement {
     }
 
     public StorageUsage storage(UUID accountId) {
-        return new StorageUsage(accounts.usedBytes(accountId), accounts.findQuota(accountId).orElse(null));
+        return accounts.storage(accountId);
     }
 
     public void rename(AccountPrincipal actor, UUID accountId, String username) {

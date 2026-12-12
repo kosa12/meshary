@@ -55,7 +55,6 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [search, setSearch] = useState(filters.q)
   const loaded = useRef<string | null>(null)
   const latest = useRef(0)
   const [collectionOptions, setCollectionOptions] = useState<LabelSummary[]>([])
@@ -69,8 +68,6 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
     fetchLabels('collections').then(setCollectionOptions, () => setCollectionOptions([]))
     fetchLabels('tags').then(setTagOptions, () => setTagOptions([]))
   }, [labelVersion])
-
-  useEffect(() => setSearch(filters.q), [filters.q])
 
   function apply(next: Filters) {
     setUrl({ ...filterParams(next), page: null })
@@ -170,7 +167,7 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
           patch(file.id, { status: abort.signal.aborted ? 'cancelled' : 'failed', detail: failure instanceof Error ? failure.message : 'Upload failed. Try again.' })
         }
       }
-      if (failed < files.length) await ensureThumbnail(created.id, created.draftId, abort.signal)
+      if (failed < files.length) await ensureThumbnail(created.id, created.draftId, { signal: abort.signal })
       setEditor(null)
       setUploads([])
       await load(0)
@@ -329,9 +326,8 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
       </Dialog>}
       {importing && <ImportPanel refreshSession={refreshSession} close={(changed) => { setImporting(false); if (changed) void load(0) }} />}
       {editor && <ModelForm model={model} busy={busy} uploads={uploads} onSubmit={save} onCancelUploads={() => uploadAbort.current?.abort()} onCancel={() => { setEditor(null); setError('') }} />}
-      {!editor && !importing && <LibraryFilters filters={filters} search={search} active={query !== ''} loading={loading}
-        collections={collectionOptions} tags={tagOptions} showCollection={!collectionsSlot} onSearchChange={setSearch}
-        onSearch={() => apply({ ...filters, q: search.trim() })} onApply={apply} />}
+      <LibraryFilters hidden={editor !== null || importing} filters={filters} active={query !== ''} loading={loading}
+        collections={collectionOptions} tags={tagOptions} showCollection={!collectionsSlot} onApply={apply} />
       {!editor && !importing && results !== null && results.items.length > 0 && <BulkBar selected={selected.size} visible={results.items.length}
         busy={busy || loading} collections={collectionOptions} tags={tagOptions}
         onSelectAll={() => setSelected(new Set(results.items.map((item) => item.id)))} onClear={() => setSelected(new Set())} onApply={bulk} />}

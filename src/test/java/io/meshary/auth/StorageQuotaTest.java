@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,6 +69,17 @@ class StorageQuotaTest extends HttpIntegrationTest {
             assertThat(upload(member, folder + "/" + UUID.randomUUID(), "b.stl", 6, 2).statusCode()).isEqualTo(201);
             assertThat(account(admin, "member").path("quotaBytes").isNull()).isTrue();
             assertThat(JSON.readTree(get(member, "/api/v1/me/storage").body()).path("usedBytes").asLong()).isEqualTo(12);
+
+            assertThat(send(admin, post(quotaPath, csrf(admin), "quotaBytes=18")).statusCode()).isEqualTo(204);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var a = pool.submit(() -> upload(member, folder + "/" + UUID.randomUUID(), "x.stl", 6, 3));
+                var b = pool.submit(() -> upload(member, folder + "/" + UUID.randomUUID(), "y.stl", 6, 4));
+                assertThat(java.util.List.of(a.get().statusCode(), b.get().statusCode())).containsExactlyInAnyOrder(201, 413);
+            }
+            assertThat(account(admin, "member").path("usedBytes").asLong()).isEqualTo(18);
+            assertThat(send(member, request("/api/v1/models/" + model.path("id").asString())
+                    .header("X-CSRF-TOKEN", csrf(member)).DELETE().build()).statusCode()).isEqualTo(204);
+            assertThat(account(admin, "member").path("usedBytes").asLong()).isZero();
         }
     }
 

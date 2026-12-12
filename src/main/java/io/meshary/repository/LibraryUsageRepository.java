@@ -29,8 +29,7 @@ public class LibraryUsageRepository {
 
     public LibraryUsage snapshot() {
         var byteCount = coalesce(sum(BLOBS.SIZE_BYTES), BigDecimal.ZERO).cast(Long.class);
-        var logicalBytes = database.select(byteCount).from(REVISION_FILES)
-                .join(BLOBS).on(REVISION_FILES.OWNER_ID.eq(BLOBS.OWNER_ID).and(REVISION_FILES.BLOB_ID.eq(BLOBS.ID)));
+        var logicalBytes = database.select(coalesce(sum(ACCOUNTS.LOGICAL_BYTES), BigDecimal.ZERO).cast(Long.class)).from(ACCOUNTS);
         var storedOriginalBytes = database.select(byteCount).from(BLOBS).where(BLOBS.STATE.eq(BlobRepository.READY));
         var unavailableOriginals = selectCount().from(BLOBS).where(BLOBS.STATE.in(BlobRepository.MISSING, BlobRepository.BLOCKED));
         try {

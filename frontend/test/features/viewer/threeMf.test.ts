@@ -132,11 +132,18 @@ describe('3MF previews', () => {
     expect([...plates[0].image!]).toEqual([...png])
     expect(plates[1].image).toBeNull()
     expect(mesh.triangles).toBe(8)
+    // A duplicated instance still belongs to the first plate that lists it.
+    const duplicate = settings.replace('</plate></config>', instance(1, 0) + '</plate></config>')
+    const repeated = archive({ '3D/3dmodel.model': model(body), 'Metadata/model_settings.config': duplicate })
+    expect(parseMesh('3mf', repeated).threeMf!.plates.map((plate) => plate.id)).toEqual([2, 1])
+
     // Plate 2 holds the items at x = 300 and x = 600, so its triangles sit right of plate 1's at x = 0.
     const xs = (plate: number) => Array.from(mesh.positions.slice(plates[plate].start * 9, (plates[plate].start + plates[plate].count) * 9)).filter((_, i) => i % 3 === 0)
     expect(Math.min(...xs(0))).toBeGreaterThan(Math.max(...xs(1)))
 
+    const original = mesh.positions.slice()
     const shown = plateMesh(mesh, plates[0])
+    expect(mesh.positions).toEqual(original)
     expect(shown.dimensions.map((value) => Math.round(value * 1000) / 1000)).toEqual([310, 20, 5])
     expect(shown.triangles).toBe(4)
     expect(shown.positions.every((value) => Math.abs(value) <= 1)).toBe(true)

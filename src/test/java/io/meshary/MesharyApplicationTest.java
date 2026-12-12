@@ -29,9 +29,18 @@ class MesharyApplicationTest extends HttpIntegrationTest {
     @Test
     void migratesTheRuntimeDatabaseAndQueriesItWithGeneratedJooqCode() {
         assertThat(dataDir.resolve("database/meshary.db")).isRegularFile();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("19");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("22");
         assertThat(database.select(PRINTORY_DATABASE_PROBE.MARKER).from(PRINTORY_DATABASE_PROBE)
                 .fetchSingle().value1()).isEqualTo("printory");
+    }
+
+    @Test
+    void librarySortsReadAnOrderedIndexWithoutSortingTheOwnersEntireLibrary() {
+        for (var order : java.util.List.of("updated_at DESC", "created_at DESC", "title COLLATE NOCASE")) {
+            var plan = database.fetch("EXPLAIN QUERY PLAN SELECT m.id FROM models m WHERE m.owner_id = ? ORDER BY m."
+                    + order + ", m.id LIMIT ? OFFSET ?", "owner", 21, 0).getValues("detail", String.class);
+            assertThat(String.join(" ", plan)).contains("COVERING INDEX").doesNotContain("TEMP B-TREE");
+        }
     }
 
     @Test

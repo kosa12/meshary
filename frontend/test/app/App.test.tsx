@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { cacheMesh, cachedMesh } from '../../src/features/viewer/meshCache'
+import type { MeshData } from '../../src/features/viewer/meshPreview'
 import { AuthApp } from '../../src/app/App'
 import { empty, installFetch, json, page, problem } from '../support/fakeApi'
 
@@ -69,6 +71,40 @@ describe('AuthApp', () => {
     expect(screen.queryByRole('heading', { name: 'Manage accounts' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  })
+
+  test('only drops private state after confirmed logout and requests legacy cleanup once', async () => {
+    localStorage.removeItem('meshary-legacy-downloads-cleared')
+    let attempts = 0
+    const calls = installFetch(
+      ['GET', /\/me$/, () => member],
+      ['POST', /\/auth\/login$/, () => empty()],
+      ['POST', /\/auth\/logout$/, () => {
+        if (++attempts === 1) return problem(503, 'Unavailable')
+        if (attempts === 2) return new Response(null, { status: 204, headers: { 'Clear-Site-Data': '"cache"' } })
+        return empty()
+      }],
+      ...libraryRoutes,
+    )
+    const user = userEvent.setup()
+    render(<AuthApp />)
+    const button = await screen.findByRole('button', { name: 'Sign out' })
+    cacheMesh('private', { triangles: 1 } as unknown as MeshData)
+    await user.click(button)
+    expect(await screen.findByText('Could not sign out. Try again.')).toBeTruthy()
+    expect(cachedMesh('private')).toBeDefined()
+    await user.click(button)
+    await screen.findByRole('heading', { name: 'Sign in' })
+    expect(cachedMesh('private')).toBeUndefined()
+    expect(localStorage.getItem('meshary-signed-in')).toBeNull()
+    await user.type(screen.getByLabelText('Username'), 'member')
+    await user.type(screen.getByLabelText('Password'), 'fixture-password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Sign in' })
+    expect(calls.filter(c => c.path.endsWith('/logout')).map(c => c.body)).toEqual(['', '', 'legacyCacheCleared=1'])
+    expect(calls.filter(c => /\/(me|setup)$/.test(c.path))).toHaveLength(2)
+    localStorage.removeItem('meshary-legacy-downloads-cleared')
   })
 
   test('shows the administrator tools only to administrators', async () => {

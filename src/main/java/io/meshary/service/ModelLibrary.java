@@ -45,13 +45,20 @@ public class ModelLibrary {
         var visibleIds = visible.stream().map(LibraryModel::id).toList();
         var memberships = labels.memberships(owner, visibleIds);
         var favorites = models.favorites(owner, visibleIds);
-        var cards = visible.stream().map(model -> withThumbnail(owner,
-                withLabels(model, memberships).withFavorite(favorites.contains(model.id())))).toList();
+        boolean hasThumbnails = thumbnails.hasDirectory(owner);
+        var cards = visible.stream().map(model -> {
+            var card = withLabels(model, memberships).withFavorite(favorites.contains(model.id()));
+            return hasThumbnails ? withThumbnail(owner, card) : card;
+        }).toList();
         return new ModelPage(cards, entries.size() > size);
     }
 
+    java.util.Set<UUID> setFavorites(UUID owner, List<UUID> ids, boolean favorite) {
+        return models.setFavorites(owner, ids, favorite);
+    }
+
     public void setFavorite(UUID owner, UUID id, boolean favorite) {
-        if (!models.setFavorite(owner, id, favorite)) {
+        if (setFavorites(owner, List.of(id), favorite).isEmpty()) {
             throw new ModelNotFoundException();
         }
     }

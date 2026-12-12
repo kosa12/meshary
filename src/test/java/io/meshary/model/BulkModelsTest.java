@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -25,6 +27,26 @@ class BulkModelsTest extends HttpIntegrationTest {
     @DynamicPropertySource
     static void limit(DynamicPropertyRegistry registry) {
         registry.add("meshary.bulk.max-models", () -> 5);
+    }
+
+    @Test
+    void retriesIndividuallyWhenOneFavoriteWriteFails(@Autowired DSLContext sql) throws Exception {
+        try (var admin = browser(); var member = member(admin)) {
+            var ids = List.of(model(member, "First"), model(member, "Blocked"), model(member, "Last"));
+            sql.execute("CREATE TRIGGER reject_one BEFORE INSERT ON model_favorites WHEN NEW.model_id = '"
+                    + UUID.fromString(ids.get(1)) + "' BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+            try {
+                var response = bulk(member, "FAVORITE", ids, null);
+                assertThat(response.path("succeeded").asInt()).isEqualTo(2);
+                assertThat(response.path("results").get(1).path("code").asString()).isEqualTo("internal_error");
+                for (var id : ids) {
+                    assertThat(read(get(member, "/api/v1/models/" + id), 200).path("favorite").asBoolean())
+                            .isEqualTo(!id.equals(ids.get(1)));
+                }
+            } finally {
+                sql.execute("DROP TRIGGER reject_one");
+            }
+        }
     }
 
     @Test

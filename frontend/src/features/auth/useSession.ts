@@ -1,7 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, write } from '../../api/client'
 import { rememberSession } from '../../lib/sessionHint'
+import { clearMeshCache } from '../viewer/meshCache'
 import type { CurrentUser } from './types'
+
+const LEGACY_CACHE = 'meshary-legacy-downloads-cleared'
 
 export type Screen = 'loading' | 'setup' | 'login' | 'signed-in' | 'offline'
 
@@ -12,24 +15,35 @@ export function useSession() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const pending = useRef<AbortController | null>(null)
+
   async function refresh() {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const { signal } = controller
     try {
-      const current = await fetch(`${api}/me`)
+      const current = await fetch(`${api}/me`, { signal })
       if (current.ok) {
-        setUser(await current.json() as CurrentUser)
+        const profile = await current.json() as CurrentUser
+        if (signal.aborted) return
+        setUser(profile)
         rememberSession(true)
         setScreen('signed-in')
         return
       }
       if (current.status !== 401) throw new Error()
+      if (signal.aborted) return
+      clearMeshCache()
       rememberSession(false)
-      const setup = await fetch(`${api}/setup`)
+      const setup = await fetch(`${api}/setup`, { signal })
       if (!setup.ok) throw new Error()
       const { required } = await setup.json() as { required: boolean }
+      if (signal.aborted) return
       setUser(null)
       setScreen(required ? 'setup' : 'login')
     } catch {
-      setScreen('offline')
+      if (!signal.aborted) setScreen('offline')
     }
   }
 
@@ -65,9 +79,26 @@ export function useSession() {
     setBusy(true)
     setError('')
     try {
-      const response = await write('POST', '/auth/logout')
-      if (!response.ok) throw new Error()
-      await refresh()
+      const fields = new FormData()
+      try {
+        if (localStorage.getItem(LEGACY_CACHE) === '1') fields.set('legacyCacheCleared', '1')
+      } catch {
+        // With storage blocked, keep requesting the legacy cleanup.
+      }
+      const response = await write('POST', '/auth/logout', fields)
+      if (response.status !== 204) throw new Error()
+      pending.current?.abort()
+      rememberSession(false)
+      clearMeshCache()
+      setUser(null)
+      setScreen('login')
+      if (response.headers.get('Clear-Site-Data') === '"cache"') {
+        try {
+          localStorage.setItem(LEGACY_CACHE, '1')
+        } catch {
+          // A missing marker only repeats the cleanup.
+        }
+      }
     } catch {
       setError('Could not sign out. Try again.')
     } finally {

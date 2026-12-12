@@ -3,7 +3,6 @@ import { ArrowLeft, FolderUp, Paperclip, X } from 'lucide-react'
 import { uuidV7 } from '../../lib/uuidV7'
 import { titleFromFile } from './titleFromFile'
 import { MAX_PREVIEW_BYTES } from '../viewer/meshPreview'
-import { threeMfDescription } from '../viewer/threeMf'
 import { UploadList } from '../files/UploadList'
 import type { PendingFile, UploadItem } from '../files/types'
 import type { LibraryModel } from './types'
@@ -34,7 +33,7 @@ export function ModelForm({ model, busy, uploads = [], onSubmit, onCancel, onCan
     // The designer and license a 3MF names fill the empty Author and License fields, once.
     const threeMf = creating && !filled.current ? Array.from(selection).find((file) => file.name.toLowerCase().endsWith('.3mf') && file.size <= MAX_PREVIEW_BYTES) : undefined
     if (threeMf) {
-      void threeMf.arrayBuffer().then((data) => {
+      void Promise.all([threeMf.arrayBuffer(), import('../viewer/threeMf')]).then(([data, { threeMfDescription }]) => {
         const found = threeMfDescription(data)
         if (found?.designer || found?.license) filled.current = true
         if (found?.designer) setAuthor((current) => current || found.designer!.slice(0, 120))

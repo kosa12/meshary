@@ -44,8 +44,11 @@ final class SessionAccountFilter extends OncePerRequestFilter {
         }
         if (authentication != null && authentication.getPrincipal() instanceof AccountPrincipal principal) {
             try {
-                if (!accounts.sessionIsCurrent(principal)) {
+                var current = accounts.currentUser(principal);
+                if (current.isEmpty()) {
                     logout.logout(request, response, authentication);
+                } else {
+                    request.setAttribute("mesharyUser", current.get());
                 }
             } catch (RuntimeException failure) {
                 errors.resolveException(request, response, null, new UnexpectedServerException(failure));

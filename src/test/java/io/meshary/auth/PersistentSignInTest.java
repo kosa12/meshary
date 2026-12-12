@@ -77,6 +77,13 @@ class PersistentSignInTest extends HttpIntegrationTest {
             assertThat(out.headers().allValues("Set-Cookie")).anyMatch(value -> value.startsWith(COOKIE + "=;"));
             assertProblem(withToken(anonymous, ME, token), 401, "authentication_required");
             assertThat(signIns.find(PersistentSignIns.hash(token), 0)).isNull();
+
+            var next = tokenFrom(send(admin, post(LOGIN, csrf(admin), CREDENTIALS)));
+            var repeat = send(admin, post(LOGOUT, csrf(admin), "legacyCacheCleared=1"));
+            assertThat(repeat.statusCode()).isEqualTo(204);
+            assertThat(repeat.headers().firstValue("Clear-Site-Data")).isEmpty();
+            assertProblem(get(admin, ME), 401, "authentication_required");
+            assertProblem(withToken(anonymous, ME, next), 401, "authentication_required");
         }
     }
 

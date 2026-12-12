@@ -3,6 +3,8 @@ package io.meshary.repository;
 import io.meshary.exception.BlobNotFoundException;
 import io.meshary.exception.DraftNotFoundException;
 import io.meshary.exception.PathTakenException;
+import io.meshary.exception.QuotaExceededException;
+import io.meshary.model.StoredBlob;
 import io.meshary.model.DraftFile;
 import io.meshary.model.UploadPath;
 import java.util.List;
@@ -18,6 +20,7 @@ import org.jooq.Records;
 import org.jooq.SelectConditionStep;
 import org.springframework.stereotype.Repository;
 
+import static io.meshary.database.generated.Tables.ACCOUNTS;
 import static io.meshary.database.generated.Tables.BLOBS;
 import static io.meshary.database.generated.Tables.MODELS;
 import static io.meshary.database.generated.Tables.REVISIONS;
@@ -61,11 +64,21 @@ public class DraftFileRepository {
         return draftExists(database, owner, model, draft);
     }
 
-    public DraftFile attachReadyBlob(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, UUID blobId) {
+    public DraftFile attachReadyBlob(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, StoredBlob blob) {
         var now = System.currentTimeMillis();
 
         return database.transactionResult(configuration -> {
             var sql = configuration.dsl();
+            // BEGIN IMMEDIATE serializes the quota decision with the reference and its usage triggers.
+            var blobId = blob.id();
+            var usage = sql.select(ACCOUNTS.USED_BYTES, ACCOUNTS.QUOTA_BYTES).from(ACCOUNTS)
+                    .where(ACCOUNTS.ID.eq(owner.toString())).fetchSingle();
+            var quota = usage.value2();
+            if (quota != null && blob.sizeBytes() > quota - usage.value1()
+                    && !sql.fetchExists(selectOne().from(REVISION_FILES).where(REVISION_FILES.OWNER_ID.eq(owner.toString())
+                            .and(REVISION_FILES.BLOB_ID.eq(blobId.toString()))))) {
+                throw new QuotaExceededException(usage.value1(), quota);
+            }
             // Paths are unique within a draft, ignoring case so exports also work on case-insensitive systems.
             if (sql.fetchExists(selectOne().from(REVISION_FILES).join(REVISIONS).on(REVISION_FILES.REVISION_ID.eq(REVISIONS.ID))
                     .join(MODELS).on(REVISION_FILES.MODEL_ID.eq(MODELS.ID))

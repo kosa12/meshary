@@ -46,7 +46,10 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
     setError('')
     try {
       const response = await fetch(base, { signal })
-      if (response.status === 401) return refreshSession()
+      if (response.status === 401) {
+        await refreshSession()
+        return
+      }
       await requireSuccess(response)
       const loaded = await response.json() as DraftFile[]
       setFiles(loaded)
@@ -56,6 +59,7 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
         const format = first && meshFormat(first.path)
         if (first && format) setPreview({ ...first, format })
       }
+      return loaded
     } catch (failure) {
       if (!signal?.aborted) setError(failure instanceof Error ? failure.message : 'Could not load draft files.')
     } finally {
@@ -80,8 +84,9 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
   async function send(batch: PendingFile[]) {
     if (batch.length === 0 || controllers.current.size > 0) return
     for (const item of batch) controllers.current.set(item.id, new AbortController())
+    const pending = new Set(controllers.current.keys())
     setItems((current) => [
-      ...current.filter((item) => !batch.some((pending) => pending.id === item.id) && item.status !== 'complete'),
+      ...current.filter((item) => !pending.has(item.id) && item.status !== 'complete'),
       ...batch.map((item): UploadItem => ({ ...item, status: 'waiting', percent: null, detail: undefined })),
     ])
     setRunning(true)
@@ -102,9 +107,9 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
     const aborted = Array.from(controllers.current.values()).some((controller) => controller.signal.aborted)
     controllers.current.clear()
     setRunning(false)
-    await load()
+    const listed = await load()
     if (!aborted) {
-      const automatic = await ensureThumbnail(modelId, draftId)
+      const automatic = await ensureThumbnail(modelId, draftId, { files: listed })
       if (automatic.result === 'created') thumbnailSaved(automatic.updatedAt)
     }
   }
