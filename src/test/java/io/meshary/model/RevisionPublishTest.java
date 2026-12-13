@@ -422,6 +422,50 @@ class RevisionPublishTest extends HttpIntegrationTest {
         return request.PUT(HttpRequest.BodyPublishers.noBody()).build();
     }
 
+    @Test
+    void replacesRestoresAndDiscardsOnlyOwnedDraftFiles() throws Exception {
+        try (var user = member(); var other = member()) {
+            var model = createModel(user, "Compare");
+            var id = model.path("id").asString();
+            var root = "/api/v1/models/" + id;
+            var first = model.path("draftId").asString();
+            var original = UUID.randomUUID().toString();
+            assertThat(upload(user, id, first, original, "gear.stl", "old".getBytes(UTF_8)).statusCode()).isEqualTo(201);
+            assertThat(publish(user, id, first, "").statusCode()).isEqualTo(201);
+            var cloned = send(user, post(root + "/drafts", csrf(user), ""));
+            var draft = JSON.readTree(cloned.body()).path("id").asString();
+            var path = root + "/drafts/" + draft;
+            assertThat(JSON.readTree(get(user, root).body()).path("draftBaseId").asString()).isEqualTo(first);
+            var next = UUID.randomUUID().toString();
+            assertThat(upload(user, id, draft, next, "other.stl", new byte[]{1}, original).statusCode()).isEqualTo(409);
+            assertThat(upload(other, id, draft, next, "gear.stl", new byte[]{1}, original).statusCode()).isEqualTo(404);
+            var account = JSON.readTree(get(user, ME).body()).path("id").asString();
+            var quota = "/api/v1/admin/accounts/" + account + "/quota";
+            assertThat(send(sharedAdmin, post(quota, csrf(sharedAdmin), "quotaBytes=3")).statusCode()).isEqualTo(204);
+            assertThat(upload(user, id, draft, next, "gear.stl", new byte[]{1}, original).statusCode()).isEqualTo(413);
+            assertThat(get(user, path + "/files/" + original).body()).isEqualTo("old");
+            assertThat(send(sharedAdmin, post(quota, csrf(sharedAdmin), "quotaBytes=6")).statusCode()).isEqualTo(204);
+            assertThat(upload(user, id, draft, next, "gear.stl", "new".getBytes(UTF_8), original).statusCode()).isEqualTo(201);
+            assertThat(upload(user, id, draft, UUID.randomUUID().toString(), "gear.stl", new byte[]{2}, original).statusCode()).isEqualTo(404);
+            assertThat(get(user, path + "/files/" + next).body()).isEqualTo("new");
+            var restore = path + "/files/" + UUID.randomUUID();
+            var fields = "revision=" + first + "&source=" + original + "&replaces=" + next;
+            assertThat(send(other, post(restore + "/restore", csrf(other), fields)).statusCode()).isEqualTo(404);
+            assertThat(send(user, post(restore + "/restore", csrf(user), fields)).statusCode()).isEqualTo(201);
+            assertThat(get(user, restore).body()).isEqualTo("old");
+            assertThat(send(other, delete(path, csrf(other))).statusCode()).isEqualTo(404);
+            assertThat(send(user, delete(path, csrf(user))).statusCode()).isEqualTo(204);
+            assertThat(send(user, delete(root + "/drafts/" + first, csrf(user))).statusCode()).isEqualTo(404);
+            assertThat(JSON.readTree(get(user, root).body()).path("draftId").isNull()).isTrue();
+            assertThat(get(user, root + "/revisions/" + first + "/files/" + original).body()).isEqualTo("old");
+            var blank = createModel(user, "Reset");
+            var blankRoot = "/api/v1/models/" + blank.path("id").asString();
+            var initial = blank.path("draftId").asString();
+            assertThat(send(user, delete(blankRoot + "/drafts/" + initial, csrf(user))).statusCode()).isEqualTo(204);
+            assertThat(JSON.readTree(get(user, blankRoot).body()).path("draftId").asString()).isNotBlank().isNotEqualTo(initial);
+        }
+    }
+
     private JsonNode publishedWith(HttpClient client, String model, String draft, String... paths) throws Exception {
         for (var path : paths) {
             assertThat(upload(client, model, draft, UUID.randomUUID().toString(), path, path.getBytes(UTF_8)).statusCode()).isEqualTo(201);
@@ -442,7 +486,14 @@ class RevisionPublishTest extends HttpIntegrationTest {
     }
 
     private HttpResponse<String> upload(HttpClient client, String model, String draft, String file, String path, byte[] bytes) throws Exception {
-        var request = request("/api/v1/models/" + model + "/drafts/" + draft + "/files/" + file)
+        return upload(client, model, draft, file, path, bytes, null);
+    }
+
+    private HttpResponse<String> upload(HttpClient client, String model, String draft, String file, String path, byte[] bytes,
+            String replaces) throws Exception {
+        var builder = request("/api/v1/models/" + model + "/drafts/" + draft + "/files/" + file);
+        if (replaces != null) builder.header("X-Meshary-Replaces", replaces);
+        var request = builder
                 .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                 .header("X-Meshary-Path", enc(path)).header("X-CSRF-TOKEN", csrf(client))
                 .PUT(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString("--" + BOUNDARY

@@ -123,6 +123,23 @@ public class RevisionRepository {
         }
     }
 
+    public void discard(UUID owner, UUID model, UUID draft) {
+        database.transaction(configuration -> {
+            var sql = configuration.dsl();
+            var owned = MODELS.ID.eq(model.toString()).and(MODELS.OWNER_ID.eq(owner.toString()));
+            var removed = sql.deleteFrom(REVISIONS).where(REVISIONS.ID.eq(draft.toString())
+                    .and(REVISIONS.MODEL_ID.eq(model.toString())).and(REVISIONS.STATE.eq(ModelRepository.DRAFT))
+                    .and(exists(selectOne().from(MODELS).where(owned)))).execute();
+            if (removed == 0) throw new DraftNotFoundException();
+            var now = System.currentTimeMillis();
+            // An unpublished model always needs an editable draft.
+            sql.insertInto(REVISIONS, REVISIONS.ID, REVISIONS.MODEL_ID, REVISIONS.STATE, REVISIONS.CREATED_AT)
+                    .select(sql.select(val(Ids.next().toString()), MODELS.ID, val(ModelRepository.DRAFT), val(now))
+                            .from(MODELS).where(owned.and(MODELS.CURRENT_REVISION_ID.isNull()))).execute();
+            sql.update(MODELS).set(MODELS.UPDATED_AT, greatest(MODELS.UPDATED_AT, val(now))).where(owned).execute();
+        });
+    }
+
     /** The model's published revisions, newest first; empty when the model is not the owner's. */
     public List<RevisionSummary> list(UUID owner, UUID model) {
         var files = selectCount().from(REVISION_FILES).where(REVISION_FILES.REVISION_ID.eq(REVISIONS.ID));

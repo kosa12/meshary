@@ -7,6 +7,7 @@ import io.meshary.model.DraftFile;
 import io.meshary.model.FileMetadata;
 import io.meshary.model.FileMetadataReport;
 import io.meshary.model.UploadPath;
+import io.meshary.model.StoredBlob;
 import io.meshary.repository.DraftFileRepository;
 import io.meshary.repository.FileMetadataRepository;
 import java.io.InputStream;
@@ -70,13 +71,25 @@ public class DraftFiles {
     }
 
     public DraftFile attach(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, InputStream input) {
+        return attach(owner, model, draft, id, path, input, null);
+    }
+
+    public DraftFile attach(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, InputStream input, UUID replaces) {
         requireDraft(owner, model, draft);
         var blob = blobs.store(owner, input, policy.maxFileBytes());
-        var file = files.attachReadyBlob(owner, model, draft, id, path, blob);
+        var file = files.attachReadyBlob(owner, model, draft, id, path, blob, replaces);
         // The path was validated to contain no control characters, so it is safe to log.
         log.info("File uploaded: model={} file={} path={} kind={} bytes={} owner={}", model, file.id(), file.path(), file.kind(),
                 file.sizeBytes(), owner);
         return file;
+    }
+
+    public DraftFile restore(UUID owner, UUID model, UUID draft, UUID id, UUID revision, UUID source, UUID replaces) {
+        requireDraft(owner, model, draft);
+        var entry = files.findPublished(owner, model, revision, source).orElseThrow(DraftFileNotFoundException::new);
+        var file = entry.file();
+        return files.attachReadyBlob(owner, model, draft, id, new UploadPath(file.path(), file.kind()),
+                new StoredBlob(entry.blobId(), file.sha256(), file.sizeBytes()), replaces);
     }
 
     public void remove(UUID owner, UUID model, UUID draft, UUID id) {

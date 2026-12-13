@@ -215,8 +215,8 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
       const response = await write('POST', `/models/${item.id}/drafts`, fields)
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
-      const draft = await response.json() as { id: string }
-      patchModel(item.id, current => ({ ...current, draftId: draft.id }))
+      const draft = await response.json() as { id: string; baseRevisionId: string }
+      patchModel(item.id, current => ({ ...current, draftId: draft.id, draftBaseId: draft.baseRevisionId }))
       show(item.id, 'files')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not start a new draft.')
@@ -372,10 +372,16 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
             starting={busy} startDraft={item.draftId ? undefined : revision => void startDraft(item, revision)}
             resumeDraft={item.draftId ? () => show(item.id, 'files') : undefined}
             close={() => show(null)} changed={() => { void reloadModel(item.id).catch(() => {}) }} />}
-          {files && <DraftFiles key={item.draftId} initialUploads={uploads} modelId={item.id} draftId={item.draftId!} title={item.title} revision={item.revision} autoPreview={open === 'preview'}
+          {files && <DraftFiles key={item.draftId} initialUploads={uploads} modelId={item.id} draftId={item.draftId!} title={item.title} revision={item.revision}
+            baseId={item.draftBaseId} discarded={() => {
+              show(null)
+              setLinked(null)
+              setNotice(item.revision ? 'Draft discarded. Published revisions are unchanged.' : 'Draft cleared.')
+              void load(page)
+            }} autoPreview={open === 'preview'}
             refreshSession={refreshSession} close={() => { show(null); void load(page) }}
             published={(sequence) => {
-              patchModel(item.id, current => ({ ...current, draftId: null, revision: sequence }))
+              patchModel(item.id, current => ({ ...current, draftId: null, draftBaseId: null, revision: sequence }))
               show(null)
               setNotice(`Published “${item.title}” as revision ${sequence}.`)
               void load(page)

@@ -9,6 +9,7 @@ export type LibraryModel = {
   license: string | null
   updatedAt: number
   draftId: string | null
+  draftBaseId?: string | null
   thumbnailUpdatedAt: number | null
   collections: LabelRef[]
   tags: LabelRef[]

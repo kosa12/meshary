@@ -2,6 +2,7 @@ package io.meshary.repository;
 
 import io.meshary.exception.BlobNotFoundException;
 import io.meshary.exception.DraftNotFoundException;
+import io.meshary.exception.DraftFileNotFoundException;
 import io.meshary.exception.PathTakenException;
 import io.meshary.exception.QuotaExceededException;
 import io.meshary.model.StoredBlob;
@@ -64,11 +65,20 @@ public class DraftFileRepository {
         return draftExists(database, owner, model, draft);
     }
 
-    public DraftFile attachReadyBlob(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, StoredBlob blob) {
+    public DraftFile attachReadyBlob(UUID owner, UUID model, UUID draft, UUID id, UploadPath path, StoredBlob blob, UUID replaces) {
         var now = System.currentTimeMillis();
 
         return database.transactionResult(configuration -> {
             var sql = configuration.dsl();
+            if (replaces != null) {
+                // A fresh file ID makes stale replacements fail and keeps cached previews distinct.
+                var retry = find(sql, owner, model, draft, id);
+                if (retry.isPresent()) return retry.get().file();
+                var old = find(sql, owner, model, draft, replaces).orElseThrow(DraftFileNotFoundException::new);
+                if (!old.file().path().equals(path.path())) throw new PathTakenException();
+                sql.deleteFrom(REVISION_FILES).where(REVISION_FILES.REVISION_ID.eq(draft.toString())
+                        .and(REVISION_FILES.OWNER_ID.eq(owner.toString())).and(REVISION_FILES.ID.eq(replaces.toString()))).execute();
+            }
             // BEGIN IMMEDIATE serializes the quota decision with the reference and its usage triggers.
             var blobId = blob.id();
             var usage = sql.select(ACCOUNTS.USED_BYTES, ACCOUNTS.QUOTA_BYTES).from(ACCOUNTS)

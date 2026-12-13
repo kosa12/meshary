@@ -18,7 +18,7 @@ export type DraftFile = {
   sha256: string
   metadata: FileMetadata | null
 }
-export type PendingFile = { id: string; file: File; path: string }
+export type PendingFile = { replaces?: string; id: string; file: File; path: string }
 export type UploadItem = PendingFile & {
   status: 'waiting' | 'sending' | 'complete' | 'failed' | 'cancelled'
   percent: number | null

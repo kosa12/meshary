@@ -1,7 +1,8 @@
 import { Toast } from '../../components/Toast'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { FolderUp, ImageUp, Paperclip, X } from 'lucide-react'
-import { api, csrfHeader, requireSuccess } from '../../api/client'
+import { Compare } from '../revisions/Compare'
+import { api, csrfHeader, requireSuccess, write } from '../../api/client'
 import { uuidV7 } from '../../lib/uuidV7'
 import type { ExtractionReport, MeshFormat } from '../viewer/meshPreview'
 import { PreviewBoundary } from '../viewer/PreviewBoundary'
@@ -16,11 +17,13 @@ import { upload } from './upload'
 
 const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
-export function DraftFiles({ modelId, draftId, title, revision, initialUploads = [], autoPreview = false, close, refreshSession, thumbnailSaved, published }: {
+export function DraftFiles({ modelId, draftId, title, revision, baseId, discarded, initialUploads = [], autoPreview = false, close, refreshSession, thumbnailSaved, published }: {
   modelId: string
   draftId: string
   title: string
   revision: number | null
+  baseId?: string | null
+  discarded: () => void
   initialUploads?: UploadItem[]
   /** Opens the first previewable file as soon as the list has loaded. */
   autoPreview?: boolean
@@ -38,6 +41,7 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
   const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
   const [metadataError, setMetadataError] = useState('')
   const [thumbnailBusy, setThumbnailBusy] = useState(false)
+  const [comparing, setComparing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState('')
   const { confirm, dialog } = useConfirm()
@@ -57,6 +61,7 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
       await requireSuccess(response)
       const loaded = await response.json() as DraftFile[]
       setFiles(loaded)
+      setPreview(current => current && loaded.some(file => file.id === current.id) ? current : null)
       if (previewPending.current) {
         previewPending.current = false
         const first = loaded.find((file) => meshFormat(file.path))
@@ -119,9 +124,49 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
   }
 
   function select(selection: FileList | null) {
+    if (selection?.length === 1) {
+      const replacement = selection[0]
+      const path = replacement.webkitRelativePath || replacement.name
+      const existing = files?.find(file => file.path.toLowerCase() === path.toLowerCase())
+      if (existing) return void replace(existing, replacement)
+    }
     if (selection) void send(Array.from(selection, (file) => ({
       id: uuidV7(), file, path: file.webkitRelativePath || file.name,
     })))
+  }
+
+  async function replace(file: DraftFile, replacement: File) {
+    if (!replacement.name.toLowerCase().endsWith(`.${file.format.toLowerCase()}`)) {
+      setRemoveError(`Choose a .${file.format} file to replace ${file.path}.`)
+      return
+    }
+    const approved = await confirm({
+      title: 'Replace draft file?',
+      message: `Use ${replacement.name} for ${file.path}? The draft keeps its original path. Published files stay unchanged.`,
+      confirmLabel: 'Replace file',
+    })
+    if (approved) await send([{ id: uuidV7(), path: file.path, file: replacement, replaces: file.id }])
+  }
+
+  async function discard() {
+    const approved = await confirm({
+      title: revision ? 'Discard this draft?' : 'Clear this draft?',
+      message: revision ? 'All draft changes will be lost. Published revisions stay unchanged.'
+        : 'All draft files will be removed. The model stays in your library with an empty draft.',
+      confirmLabel: revision ? 'Discard draft' : 'Clear draft',
+    })
+    if (!approved) return
+    setRemoving(true)
+    try {
+      const response = await write('DELETE', `/models/${modelId}/drafts/${draftId}`)
+      if (response.status === 401) return await refreshSession()
+      await requireSuccess(response)
+      discarded()
+    } catch (failure) {
+      setRemoveError(failure instanceof Error ? failure.message : 'Could not discard draft.')
+    } finally {
+      setRemoving(false)
+    }
   }
 
   async function remove(file: DraftFile) {
@@ -191,22 +236,26 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
   return (
     <section aria-label="Draft files" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
       event.preventDefault()
-      if (!running && !loading && !removing) select(event.dataTransfer.files)
+      if (!(event.target as Element).closest('dialog') && !running && !loading && !removing) select(event.dataTransfer.files)
     }}>
       <div className="panel-head draft-head">
         <div>
           <h4>Draft files{files && files.length > 0 && <span className="draft-count">{files.length}</span>}</h4>
           <p className="muted">{revision === null ? 'Your first draft' : `Current revision · r${revision}`} · File changes save automatically.</p>
         </div>
-        <PublishForm modelId={modelId} draftId={draftId} title={title} files={files ?? []}
+        {baseId && files && <button type="button" disabled={running || loading || removing || !!error}
+          onClick={() => setComparing(true)}>Compare</button>}
+        {comparing && baseId && files && <Compare modelId={modelId} refreshSession={refreshSession}
+          draft={{ id: draftId, baseId, files, restored: () => void load() }} close={() => setComparing(false)} />}
+        <PublishForm baseId={baseId} modelId={modelId} draftId={draftId} title={title} files={files ?? []}
           incomplete={items.filter(item => item.status === 'failed' || item.status === 'cancelled').length}
           disabled={running || loading || removing || thumbnailBusy || !!error} published={published} refreshSession={refreshSession} />
-        <button type="button" className="close-button" aria-label="Close files" title="Close files" disabled={running || thumbnailBusy} onClick={close}>
+        <button type="button" className="close-button" aria-label="Close files" title="Close files" disabled={running || thumbnailBusy || removing} onClick={close}>
           <X size={16} aria-hidden="true" />Close
         </button>
       </div>
       <div className="file-drop">
-        <p>{files?.length === 0 ? 'Add at least one file to publish.' : 'Drop more files here or browse below.'}</p>
+        <p>{files?.length === 0 ? 'Add at least one file to publish.' : 'Drop files here to add them, or onto a file to replace it.'}</p>
         <div className="pick-row">
         <label className="file-pick"><Paperclip size={16} aria-hidden="true" />Choose files<input type="file" multiple disabled={running || loading || removing} onChange={(event) => {
           select(event.currentTarget.files)
@@ -227,7 +276,7 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
       }} />
       {loading && <p role="status">Loading draft files…</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
-      {files && <StoredFileList base={base} files={files} previewId={preview?.id} onPreview={setPreview} onClosePreview={() => setPreview(null)} onRemove={(file) => void remove(file)} locked={running || loading || removing} />}
+      {files && <StoredFileList base={base} files={files} previewId={preview?.id} onPreview={setPreview} onClosePreview={() => setPreview(null)} onReplace={(file, next) => void replace(file, next)} onRemove={(file) => void remove(file)} locked={running || loading || removing} />}
       {preview && <section aria-label={`Preview of ${preview.path}`}>
         <div className="panel-head">
           <h5 className="file-path">{preview.path}</h5>
@@ -247,6 +296,10 @@ export function DraftFiles({ modelId, draftId, title, revision, initialUploads =
           event.currentTarget.value = ''
         }} />
       </label></p>
+      {(revision || !!files?.length) && <div className="panel-foot">
+        <button type="button" className="ghost danger-quiet" disabled={running || loading || removing || thumbnailBusy}
+          onClick={() => void discard()}>{revision ? 'Discard draft' : 'Clear draft'}</button>
+      </div>}
       {metadataError && <Toast tone="error" onClose={() => setMetadataError('')}>{metadataError}</Toast>}
       {removeError && <Toast tone="error" onClose={() => setRemoveError('')}>{removeError}</Toast>}
       {dialog}

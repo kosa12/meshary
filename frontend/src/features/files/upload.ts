@@ -21,6 +21,7 @@ export async function upload(base: string, item: PendingFile, signal: AbortSigna
     request.responseType = 'json'
     for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
     request.setRequestHeader('X-Meshary-Path', encodeURIComponent(item.path))
+    if (item.replaces) request.setRequestHeader('X-Meshary-Replaces', item.replaces)
     const body = new FormData()
     body.append('file', item.file, 'upload')
     signal.addEventListener('abort', cancel, { once: true })

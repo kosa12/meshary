@@ -185,7 +185,7 @@ a.icon-button { display: inline-flex; align-items: center; justify-content: cent
 .model-panel fieldset { gap: var(--space-xs); }
 
 /* draft files */
-ul.upload-list, ul[aria-label="Stored files"], ul.revision-files, ol.revisions, ul.import-list, .label-manager ul { list-style: none; margin: 0; padding: 0; display: grid; }
+ul.upload-list, ul[aria-label="Stored files"], ol.revisions, ul.import-list, .label-manager ul { list-style: none; margin: 0; padding: 0; display: grid; }
 .file-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-md); padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule-soft); }
 .file-row:first-child { border-top: var(--rule-hair) solid var(--color-rule-soft); }
 .file-row-main { flex: 1 1 14rem; display: grid; gap: var(--space-3xs); min-width: 0; }
@@ -210,8 +210,24 @@ ul.upload-list, ul[aria-label="Stored files"], ul.revision-files, ol.revisions, 
 .draft-head > div { flex: 1 1 18rem; }
 .draft-head .muted { margin-top: var(--space-3xs); }
 .draft-count { margin-left: var(--space-xs); background: var(--color-paper); padding: var(--space-3xs) var(--space-xs); border-radius: var(--radius-pill); font-size: var(--text-sm); }
-.publish-review { grid-template-columns: minmax(0, 1fr); }
-.publish-review ul { list-style: none; padding: 0; margin: 0; max-height: 24vh; overflow-y: auto; }
+.sheet[open]:has(> .publish-review) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(44rem, 90dvh);
+  overflow: clip;
+}
+.publish-review { min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.publish-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.publish-review ul { list-style: none; padding: 0; margin: 0; }
 .publish-review li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); padding: var(--space-xs) 0; border-top: var(--rule-hair) solid var(--color-rule-soft); }
 .publish-review small { white-space: nowrap; }
 .publish-note { display: flex; gap: var(--space-xs); padding: var(--space-sm); background: var(--color-paper); border-radius: var(--radius); font-size: var(--text-sm); }
@@ -267,7 +283,6 @@ section[aria-label^="Preview of"] > p:not([role]) { color: var(--color-muted); f
 .badge.off { background: color-mix(in oklab, var(--color-error) 10%, var(--color-plate)); color: var(--color-error); }
 .revision .model-actions { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .revision .model-actions button { min-height: 2rem; }
-.revision-files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-sm); padding: var(--space-2xs) 0; }
 
 /* ---------- organize ---------- */
 fieldset.label-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
@@ -465,3 +480,37 @@ section > button { justify-self: start; }
 /* The slicer draws plate pictures with a transparent background, often in dark filament: a light tile keeps them visible in both themes. */
 .plate-image:has(img) { background: var(--color-slicer-plate); }
 .plate[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-ink); font-weight: 600; }
+
+/* Revision review */
+.file-row-actions { flex-wrap: wrap; align-items: center; }
+.file-pick.replace-file { min-height: 2rem; }
+.panel-foot .danger-quiet { color: var(--color-error); }
+.sheet:has(.compare) { width: min(46rem, calc(100% - 2 * var(--space-md))); max-height: 92dvh; }
+.compare, .file-changes { display: grid; gap: var(--space-sm); grid-template-columns: minmax(0, 1fr); }
+.compare-file { display: flex; align-items: center; gap: var(--space-sm); }
+.compare-file button { flex: none; }
+.compare-select { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); align-items: end; }
+.compare-select strong { padding-block: var(--space-xs); }
+.change-list { padding: 0; margin: 0; list-style: none; }
+ul.change-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-sm) 0; border-top: var(--rule-hair) solid var(--color-rule-soft); }
+.change-list li > div { flex: 1 1 12rem; min-width: 0; }
+.change-list small { display: block; }
+.change-list button { padding-inline: var(--space-sm); }
+.file-changes summary { color: var(--color-muted); font-size: var(--text-sm); cursor: pointer; }
+.compare-modes { display: flex; justify-content: center; gap: var(--space-2xs); }
+.compare-modes [aria-pressed="true"] { background: var(--color-ink); color: var(--color-plate); }
+.compare .mesh-canvas { border-radius: var(--radius); height: clamp(13rem, 38vh, 24rem); }
+.mesh-canvas.split::after { content: ""; pointer-events: none; position: absolute; inset: 0 50% 0 auto; border-right: 1px solid var(--color-plate); }
+.face-key { display: flex; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); }
+.face-key span::before { content: ""; display: inline-block; margin-right: var(--space-2xs); width: .75rem; height: .75rem; border-radius: 50%; background: #e15151; }
+.face-key span + span::before { background: #199965; }
+.metrics { border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.metrics :is(th,td) { text-align: right; padding: var(--space-2xs); border-bottom: var(--rule-hair) solid var(--color-rule-soft); overflow-wrap: anywhere; }
+.metrics th:first-child { text-align: left; }
+.history-files { min-width: 0; }
+.history-files .change-list li { padding-block: var(--space-xs); }
+.history-files .change-list li > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
+.history-files .change-list small { color: var(--color-muted); }
+.history-files [data-change="Added"] { color: var(--color-accent); }
+.history-files [data-change="Removed"] { color: var(--color-error); }
+.history-files .change-list button { min-height: 2rem; }

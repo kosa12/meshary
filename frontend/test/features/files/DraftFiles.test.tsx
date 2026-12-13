@@ -6,7 +6,7 @@ import { FakeXhr } from '../../support/fakeXhr'
 import { empty, installFetch, json, problem } from '../../support/fakeApi'
 
 const noRefresh = async () => {}
-const props = { title: 'Gear', revision: null, modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {}, published: () => {} }
+const props = { discarded: () => {}, title: 'Gear', revision: null, modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {}, published: () => {} }
 
 const stored = (overrides: Record<string, unknown> = {}) => ({
   id: 'f1', path: 'parts/gear.stl', sizeBytes: 2048, kind: 'MESH', createdAt: 1_700_000_000_000, format: 'stl',
@@ -206,4 +206,31 @@ describe('DraftFiles', () => {
     pick('Choose files', new File(['x'], 'gear.stl'))
     expect((await screen.findByRole('alert')).textContent).toBe('This draft already has a file at that path.')
   })
+})
+
+test('dropping a replacement keeps the path and uses a fresh id without deleting first', async () => {
+  const calls = installFetch(list([stored()]))
+  const user = userEvent.setup()
+  render(<DraftFiles {...props} />)
+  const row = (await screen.findByText('parts/gear.stl')).closest('li')!
+  fireEvent.drop(row, { dataTransfer: { files: [new File(['new'], 'updated.stl')] } })
+  expect(FakeXhr.instances).toHaveLength(0)
+  await user.click(await screen.findByRole('button', { name: 'Replace file' }))
+  await waitFor(() => expect(FakeXhr.instances).toHaveLength(1))
+  const request = FakeXhr.instances[0]
+  expect(request.headers['x-meshary-path']).toBe('parts%2Fgear.stl')
+  expect(request.headers['x-meshary-replaces']).toBe('f1')
+  expect(request.url.endsWith('/f1')).toBe(false)
+  expect(calls.some(call => call.method === 'DELETE')).toBe(false)
+})
+
+test('wrong formats and cancelled replacements never upload', async () => {
+  installFetch(list([stored()]))
+  render(<DraftFiles {...props} />)
+  await screen.findByText('parts/gear.stl')
+  pick('Replace parts/gear.stl', new File(['x'], 'wrong.obj'))
+  expect((await screen.findByRole('alert')).textContent).toContain('.stl')
+  pick('Replace parts/gear.stl', new File(['x'], 'ok.stl'))
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(FakeXhr.instances).toHaveLength(0)
 })

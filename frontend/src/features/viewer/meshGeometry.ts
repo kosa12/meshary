@@ -179,6 +179,7 @@ export function normalizeMesh(original: ArrayLike<number>, unit: MeshData['unit'
   const shown = simplified.positions
   if (shown.length === 0) throw new Error('The mesh is too fine to simplify for a preview.')
   return {
+    center: [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2],
     positions: shown, colors: simplified.colors, dimensions, radius: Math.hypot(...dimensions) / scale, triangles,
     simplifiedTo: shown === positions ? undefined : shown.length / 9, unit, threeMf: threeMf && { ...threeMf, plates: simplified.plates },
   }

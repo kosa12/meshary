@@ -36,6 +36,11 @@ public class Revisions {
         return published;
     }
 
+    public void discard(UUID owner, UUID model, UUID draft) {
+        revisions.discard(owner, model, draft);
+        log.info("Draft discarded: model={} draft={} owner={}", model, draft, owner);
+    }
+
     public NewDraft startDraft(UUID owner, UUID model, UUID from) {
         var draft = revisions.createDraft(owner, model, from);
         log.info("Draft started: model={} draft={} base={} files={} owner={}", model, draft.id(), draft.baseRevisionId(),
