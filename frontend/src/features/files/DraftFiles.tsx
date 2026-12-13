@@ -16,25 +16,29 @@ import { upload } from './upload'
 
 const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 
-export function DraftFiles({ modelId, draftId, autoPreview = false, close, refreshSession, thumbnailSaved, published }: {
+export function DraftFiles({ modelId, draftId, title, revision, initialUploads = [], autoPreview = false, close, refreshSession, thumbnailSaved, published }: {
   modelId: string
   draftId: string
+  title: string
+  revision: number | null
+  initialUploads?: UploadItem[]
   /** Opens the first previewable file as soon as the list has loaded. */
   autoPreview?: boolean
   close: () => void
   refreshSession: () => Promise<void>
   thumbnailSaved: (version: number) => void
-  published: () => void
+  published: (sequence: number) => void
 }) {
   const base = `${api}/models/${modelId}/drafts/${draftId}/files`
   const [files, setFiles] = useState<DraftFile[] | null>(null)
-  const [items, setItems] = useState<UploadItem[]>([])
+  const [items, setItems] = useState(() => initialUploads.filter(item => item.status !== 'complete'))
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<(DraftFile & { format: MeshFormat }) | null>(null)
   const [metadataError, setMetadataError] = useState('')
   const [thumbnailBusy, setThumbnailBusy] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState('')
   const { confirm, dialog } = useConfirm()
   const [thumbnailFeedback, setThumbnailFeedback] = useState<{ message: string; error: boolean } | null>(null)
@@ -127,6 +131,7 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
       confirmLabel: 'Remove',
     })
     if (!confirmed) return
+    setRemoving(true)
     setRemoveError('')
     try {
       const headers = await csrfHeader()
@@ -137,6 +142,8 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
       await load()
     } catch (failure) {
       setRemoveError(failure instanceof Error ? failure.message : 'Could not remove the file.')
+    } finally {
+      setRemoving(false)
     }
   }
 
@@ -184,23 +191,29 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
   return (
     <section aria-label="Draft files" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
       event.preventDefault()
-      if (!running && !loading) select(event.dataTransfer.files)
+      if (!running && !loading && !removing) select(event.dataTransfer.files)
     }}>
-      <div className="panel-head">
-        <h4>Draft files</h4>
+      <div className="panel-head draft-head">
+        <div>
+          <h4>Draft files{files && files.length > 0 && <span className="draft-count">{files.length}</span>}</h4>
+          <p className="muted">{revision === null ? 'Your first draft' : `Current revision · r${revision}`} · File changes save automatically.</p>
+        </div>
+        <PublishForm modelId={modelId} draftId={draftId} title={title} files={files ?? []}
+          incomplete={items.filter(item => item.status === 'failed' || item.status === 'cancelled').length}
+          disabled={running || loading || removing || thumbnailBusy || !!error} published={published} refreshSession={refreshSession} />
         <button type="button" className="close-button" aria-label="Close files" title="Close files" disabled={running || thumbnailBusy} onClick={close}>
           <X size={16} aria-hidden="true" />Close
         </button>
       </div>
       <div className="file-drop">
-        <p>Drop files here or choose files to upload.</p>
+        <p>{files?.length === 0 ? 'Add at least one file to publish.' : 'Drop more files here or browse below.'}</p>
         <div className="pick-row">
-        <label className="file-pick"><Paperclip size={16} aria-hidden="true" />Choose files<input type="file" multiple disabled={running || loading} onChange={(event) => {
+        <label className="file-pick"><Paperclip size={16} aria-hidden="true" />Choose files<input type="file" multiple disabled={running || loading || removing} onChange={(event) => {
           select(event.currentTarget.files)
           event.currentTarget.value = ''
         }} /></label>
         {'webkitdirectory' in HTMLInputElement.prototype && (
-          <label className="file-pick"><FolderUp size={16} aria-hidden="true" />Choose a folder<input type="file" webkitdirectory="" multiple disabled={running || loading}
+          <label className="file-pick"><FolderUp size={16} aria-hidden="true" />Choose a folder<input type="file" webkitdirectory="" multiple disabled={running || loading || removing}
             onChange={(event) => {
               select(event.currentTarget.files)
               event.currentTarget.value = ''
@@ -208,14 +221,13 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
         )}
         </div>
       </div>
-      <UploadList items={items} locked={running || loading} onRetry={(item) => void send([item])} onCancel={(item) => {
+      <UploadList items={items} locked={running || loading || removing} onRetry={(item) => void send([item])} onCancel={(item) => {
         controllers.current.get(item.id)?.abort()
         update(item.id, { status: 'cancelled' })
       }} />
       {loading && <p role="status">Loading draft files…</p>}
       {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Reload files</button></p>}
-      {!loading && files?.length === 0 && <p>No files in this draft.</p>}
-      {files && <StoredFileList base={base} files={files} previewId={preview?.id} onPreview={setPreview} onClosePreview={() => setPreview(null)} onRemove={(file) => void remove(file)} locked={running || loading} />}
+      {files && <StoredFileList base={base} files={files} previewId={preview?.id} onPreview={setPreview} onClosePreview={() => setPreview(null)} onRemove={(file) => void remove(file)} locked={running || loading || removing} />}
       {preview && <section aria-label={`Preview of ${preview.path}`}>
         <div className="panel-head">
           <h5 className="file-path">{preview.path}</h5>
@@ -240,8 +252,6 @@ export function DraftFiles({ modelId, draftId, autoPreview = false, close, refre
       {dialog}
       {thumbnailBusy && <p role="status">Saving thumbnail…</p>}
       {thumbnailFeedback && <Toast tone={thumbnailFeedback.error ? 'error' : 'success'} onClose={() => setThumbnailFeedback(null)}>{thumbnailFeedback.message}</Toast>}
-      <PublishForm modelId={modelId} draftId={draftId} disabled={running || loading || thumbnailBusy}
-        hasFiles={(files?.length ?? 0) > 0} published={published} refreshSession={refreshSession} />
     </section>
   )
 }

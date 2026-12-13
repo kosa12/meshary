@@ -11,9 +11,11 @@ const MeshViewer = lazy(() => import('../viewer/MeshViewer'))
 type Target = { file: DraftFile; format: MeshFormat; url: string }
 
 /** Previews the mesh files of a model's current published revision, the first one at first. */
-export function RevisionPreview({ modelId, title, close, refreshSession, thumbnailSaved }: {
+export function RevisionPreview({ modelId, title, close, refreshSession, thumbnailSaved, startDraft, starting = false }: {
   modelId: string
   title: string
+  startDraft?: () => void
+  starting?: boolean
   close: () => void
   refreshSession: () => Promise<void>
   thumbnailSaved: (version: number) => void
@@ -84,6 +86,10 @@ export function RevisionPreview({ modelId, title, close, refreshSession, thumbna
         <h4 className="file-path">{target ? target.file.path : 'Preview'}</h4>
         <button type="button" className="close-button" aria-label="Close preview" title="Close preview" onClick={close}><X size={16} aria-hidden="true" />Close</button>
       </div>
+      {startDraft && <div className="panel-head">
+        <p className="muted">Published files are locked. Make changes in a copy.</p>
+        <button type="button" disabled={starting || thumbnailBusy} onClick={startDraft}>New draft</button>
+      </div>}
       {targets.length > 1 && (
         <ul aria-label="Files that can be previewed" className="preview-files">
           {targets.map((entry, index) => (

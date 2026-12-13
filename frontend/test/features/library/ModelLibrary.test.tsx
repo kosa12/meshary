@@ -34,13 +34,14 @@ describe('ModelLibrary', () => {
     expect(within(gear).getByRole('button', { name: 'Favorite Gear' }).getAttribute('aria-pressed')).toBe('true')
     const hinge = screen.getByRole('heading', { name: 'Hinge' }).closest('article')!
     expect(within(hinge).getByRole('button', { name: 'Favorite Hinge' }).getAttribute('aria-pressed')).toBe('false')
-    expect(within(hinge).queryByLabelText('Files for Hinge')).toBeNull()
+    expect(within(hinge).queryByLabelText('Edit draft files for Hinge')).toBeNull()
   })
 
   test('creates a model from the form and reloads the first page', async () => {
     let created = false
     const calls = installFetch(...labels,
       ['GET', /\/models$/, () => page(created ? [model({ id: 'm9', title: 'Brand new' })] : [])],
+      ['GET', /\/drafts\/d1\/files$/, () => []],
       ['POST', /\/models$/, () => { created = true; return json(model({ id: 'm9', title: 'Brand new' }), 201) }])
     const user = userEvent.setup()
     render(<ModelLibrary refreshSession={noRefresh} />)
@@ -50,6 +51,7 @@ describe('ModelLibrary', () => {
     await user.type(screen.getByLabelText('Author'), 'Me')
     await user.click(screen.getByRole('button', { name: 'Save model' }))
     expect(await screen.findByRole('heading', { name: 'Brand new' })).toBeTruthy()
+    expect(await screen.findByText('Add at least one file to publish.')).toBeTruthy()
     expect(screen.getByText('Model created with an initial draft.')).toBeTruthy()
     const post = calls.find((call) => call.method === 'POST')!
     expect(post.body).toContain('title=Brand+new')
@@ -273,8 +275,8 @@ describe('ModelLibrary', () => {
     await screen.findByRole('heading', { name: 'Released' })
     expect(screen.getByText('Published r3')).toBeTruthy()
     expect(screen.getByText('Draft')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Files for Fresh' })).toBeTruthy()
-    expect(screen.queryByLabelText('Files for Released')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Edit draft files for Fresh' })).toBeTruthy()
+    expect(screen.queryByLabelText('Edit draft files for Released')).toBeNull()
   })
 
   test('starts a new draft from a published model and opens its files', async () => {
@@ -289,7 +291,7 @@ describe('ModelLibrary', () => {
     expect(await screen.findByRole('region', { name: 'Draft files' })).toBeTruthy()
     expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/models/b/drafts'))).toBe(true)
     expect(screen.queryByRole('button', { name: 'New draft for Released' })).toBeNull()
-    expect(screen.getByText('New draft')).toBeTruthy()
+    expect(screen.getByText('Draft open')).toBeTruthy()
   })
 
   test('shows why a new draft could not be started', async () => {
@@ -300,6 +302,28 @@ describe('ModelLibrary', () => {
     render(<ModelLibrary refreshSession={noRefresh} />)
     await user.click(await screen.findByRole('button', { name: 'New draft for Released' }))
     expect((await screen.findByRole('alert')).textContent).toContain('already has a draft')
+  })
+
+  test('drafts from an older revision without changing the current one and confirms the published number', async () => {
+    let published = false
+    const calls = installFetch(...labels,
+      ['GET', /\/models$/, () => page([model({ id: 'm1', revision: published ? 3 : 2, draftId: null })])],
+      ['GET', /\/revisions$/, () => [{ id: 'old', sequence: 1, publishedAt: 1, fileCount: 1, current: false }]],
+      ['POST', /\/drafts$/, () => json({ id: 'copy' }, 201)],
+      ['GET', /\/drafts\/copy\/files$/, () => [{ id: 'f', path: 'gear.obj', sizeBytes: 32, format: 'obj', createdAt: 1, kind: 'MESH', metadata: null, sha256: 'abc' }]],
+      ['POST', /\/drafts\/copy\/publish$/, () => { published = true; return json({ sequence: 3 }, 201) }])
+    const user = userEvent.setup()
+    render(<ModelLibrary refreshSession={noRefresh} />)
+    await user.click(await screen.findByRole('link', { name: 'History of Gear' }))
+    await user.click(await screen.findByRole('button', { name: 'Draft from r1' }))
+    await screen.findByText('gear.obj')
+    expect(calls.find(c => c.method === 'POST')?.body).toBe('revision=old')
+    expect(calls.some(c => c.method === 'PUT')).toBe(false)
+    expect(screen.getByText('Published r2')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Review & publish' }))
+    await user.click(await screen.findByRole('button', { name: 'Publish' }))
+    expect(await screen.findByText('Published “Gear” as revision 3.')).toBeTruthy()
+    expect(await screen.findByText('Published r3')).toBeTruthy()
   })
 
   test('opens the revision history of a published model and refreshes the card after a change', async () => {
@@ -413,6 +437,7 @@ describe('ModelLibrary', () => {
     const calls = installFetch(...labels,
       ['GET', /\/models$/, () => page([])],
       ['GET', /\/models\/m9$/, () => model({ id: 'm9', thumbnailUpdatedAt: 1 })],
+      ['GET', /\/drafts\/d9\/files$/, () => []],
       ['POST', /\/models$/, () => json(model({ id: 'm9', draftId: 'd9', title: 'With files' }), 201)])
     const realXhr = globalThis.XMLHttpRequest
     FakeXhr.instances = []
@@ -440,6 +465,7 @@ describe('ModelLibrary', () => {
   test('reports files that fail to upload but keeps the created model', async () => {
     installFetch(...labels,
       ['GET', /\/models$/, () => page([])],
+      ['GET', /\/drafts\/d9\/files$/, () => []],
       ['POST', /\/models$/, () => json(model({ id: 'm9', draftId: 'd9' }), 201)])
     const realXhr = globalThis.XMLHttpRequest
     FakeXhr.instances = []
@@ -453,7 +479,11 @@ describe('ModelLibrary', () => {
       await user.type(screen.getByLabelText('Title'), 'Odd')
       await user.upload(screen.getByLabelText('Choose files'), new File(['x'], 'a.svg'))
       await user.click(screen.getByRole('button', { name: /Save model and upload/ }))
-      expect((await screen.findByRole('alert')).textContent).toContain('1 of 1 files did not upload')
+      expect(await screen.findByText(/1 of 1 files did not upload/)).toBeTruthy()
+      expect(screen.getByText('Unsupported file type.')).toBeTruthy()
+      await user.click(await screen.findByRole('button', { name: 'Retry upload of a.svg' }))
+      expect(FakeXhr.instances).toHaveLength(2)
+      expect(FakeXhr.instances[1].url).toBe(FakeXhr.instances[0].url)
     } finally {
       globalThis.XMLHttpRequest = realXhr
     }

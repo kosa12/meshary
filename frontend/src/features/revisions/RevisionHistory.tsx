@@ -12,9 +12,12 @@ export type RevisionSummary = {
   current: boolean
 }
 
-export function RevisionHistory({ modelId, title, close, changed, refreshSession }: {
+export function RevisionHistory({ modelId, title, close, changed, refreshSession, startDraft, resumeDraft, starting = false }: {
   modelId: string
   title: string
+  starting?: boolean
+  startDraft?: (revision: string) => void
+  resumeDraft?: () => void
   close: () => void
   changed: () => void
   refreshSession: () => Promise<void>
@@ -75,10 +78,15 @@ export function RevisionHistory({ modelId, title, close, changed, refreshSession
     <section aria-label={`Revision history of ${title}`}>
       <div className="panel-head">
         <h4>Revision history</h4>
-        <button type="button" className="close-button" aria-label="Close history" title="Close history" disabled={busy} onClick={close}>
+        <button type="button" className="close-button" aria-label="Close history" title="Close history" disabled={busy || starting} onClick={close}>
           <X size={16} aria-hidden="true" />Close
         </button>
       </div>
+      {resumeDraft && <div className="panel-head">
+        <p className="muted">You already have a draft for this model.</p>
+        <button type="button" disabled={busy} onClick={resumeDraft}>Resume draft</button>
+      </div>}
+      {startDraft && <p className="muted">Start a draft from any revision to edit a copy of its files. The current revision stays unchanged until you publish.</p>}
       {!revisions && !error && <p role="status">Loading revisions…</p>}
       {error && <p role="alert">{error}</p>}
       {revisions?.length === 0 && <p>This model has no published revisions yet.</p>}
@@ -92,11 +100,14 @@ export function RevisionHistory({ modelId, title, close, changed, refreshSession
             </div>
             {revision.changelog && <p className="model-description">{revision.changelog}</p>}
             <div className="model-actions">
-              <button type="button" disabled={busy} aria-expanded={opened?.revision === revision.id}
+              <button type="button" disabled={busy || starting} aria-expanded={opened?.revision === revision.id}
                 onClick={() => void showFiles(revision)} aria-label={`Files in r${revision.sequence}`}>
                 {opened?.revision === revision.id ? 'Hide files' : 'Show files'}
               </button>
-              {!revision.current && <button type="button" disabled={busy} onClick={() => void makeCurrent(revision)}
+              {startDraft && <button type="button" disabled={busy || starting} onClick={() => startDraft(revision.id)}>
+                Draft from r{revision.sequence}
+              </button>}
+              {!revision.current && <button type="button" disabled={busy || starting} onClick={() => void makeCurrent(revision)}
                 aria-label={`Make r${revision.sequence} current`}>Make current</button>}
             </div>
             {opened?.revision === revision.id && (

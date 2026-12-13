@@ -1,31 +1,31 @@
-import { Toast } from '../../components/Toast'
 import { useState } from 'react'
+import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { requireSuccess, write } from '../../api/client'
-import { useConfirm } from '../../components/ConfirmDialog'
+import { Dialog } from '../../components/Dialog'
+import { formatBytes } from '../admin/formatBytes'
+import type { DraftFile } from './types'
 
 export const MAX_CHANGELOG = 1000
 
-export function PublishForm({ modelId, draftId, disabled, hasFiles, published, refreshSession }: {
+export function PublishForm({ modelId, draftId, title, disabled, files, incomplete, published, refreshSession }: {
   modelId: string
   draftId: string
+  title: string
   disabled: boolean
-  hasFiles: boolean
-  published: () => void
+  files: DraftFile[]
+  incomplete: number
+  published: (sequence: number) => void
   refreshSession: () => Promise<void>
 }) {
+  const [review, setReview] = useState(false)
   const [changelog, setChangelog] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const { confirm, dialog } = useConfirm()
+  const locked = disabled || busy || files.length === 0
 
   async function publish() {
+    if (locked) return
     setError('')
-    const confirmed = await confirm({
-      title: 'Publish this revision?',
-      message: 'Publishing freezes the current files as a numbered revision that can no longer be changed.',
-      confirmLabel: 'Publish',
-    })
-    if (!confirmed) return
     setBusy(true)
     try {
       const fields = new FormData()
@@ -33,7 +33,9 @@ export function PublishForm({ modelId, draftId, disabled, hasFiles, published, r
       const response = await write('POST', `/models/${modelId}/drafts/${draftId}/publish`, fields)
       if (response.status === 401) return await refreshSession()
       await requireSuccess(response)
-      published()
+      const { sequence } = await response.json() as { sequence: number }
+      setReview(false)
+      published(sequence)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not publish the revision.')
     } finally {
@@ -41,17 +43,31 @@ export function PublishForm({ modelId, draftId, disabled, hasFiles, published, r
     }
   }
 
-  return (
-    <form aria-label="Publish revision" onSubmit={(event) => { event.preventDefault(); void publish() }}>
-      <label>Changelog (optional)
-        <textarea value={changelog} maxLength={MAX_CHANGELOG} rows={2} disabled={disabled || busy}
-          onChange={(event) => setChangelog(event.target.value)} />
-      </label>
-      <button type="submit" disabled={disabled || busy || !hasFiles}>Publish revision</button>
-      {!hasFiles && <p>Add at least one file to publish.</p>}
-      {busy && <p role="status">Publishing…</p>}
-      {error && <Toast tone="error" onClose={() => setError('')}>{error}</Toast>}
-      {dialog}
-    </form>
-  )
+  return <>
+    <button type="button" className="primary" disabled={locked} onClick={() => setReview(true)}>
+      Review &amp; publish <ArrowRight size={16} aria-hidden="true" />
+    </button>
+    {review && <Dialog title="Publish revision" onClose={() => { if (!busy) setReview(false) }}>
+      <form className="publish-review" onSubmit={(event) => { event.preventDefault(); void publish() }}>
+        <div>
+          <h3>{title}</h3>
+          <p className="muted">{files.length} {files.length === 1 ? 'file' : 'files'} · {formatBytes(files.reduce((sum, file) => sum + file.sizeBytes, 0))}</p>
+        </div>
+        <ul aria-label="Files to publish">
+          {files.map(file => <li key={file.id}><span className="file-path">{file.path}</span><small>{formatBytes(file.sizeBytes)}</small></li>)}
+        </ul>
+        {incomplete > 0 && <p role="alert">{incomplete} {incomplete === 1 ? 'upload did' : 'uploads did'} not finish. Only the files above will be published.</p>}
+        <label>Changelog (optional)
+          <textarea value={changelog} maxLength={MAX_CHANGELOG} rows={3} disabled={busy}
+            placeholder="What changed in this revision?" onChange={(event) => setChangelog(event.target.value)} />
+        </label>
+        <p className="publish-note"><LockKeyhole size={17} aria-hidden="true" />This becomes the current revision in your private library. Its files are locked. Start a new draft to make further changes.</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="panel-foot">
+          <button type="button" disabled={busy} onClick={() => setReview(false)}>Back to draft</button>
+          <button type="submit" disabled={locked}>{busy ? 'Publishing…' : 'Publish'}</button>
+        </div>
+      </form>
+    </Dialog>}
+  </>
 }

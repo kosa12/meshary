@@ -6,7 +6,7 @@ import { FakeXhr } from '../../support/fakeXhr'
 import { empty, installFetch, json, problem } from '../../support/fakeApi'
 
 const noRefresh = async () => {}
-const props = { modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {}, published: () => {} }
+const props = { title: 'Gear', revision: null, modelId: 'm1', draftId: 'd1', close: () => {}, refreshSession: noRefresh, thumbnailSaved: () => {}, published: () => {} }
 
 const stored = (overrides: Record<string, unknown> = {}) => ({
   id: 'f1', path: 'parts/gear.stl', sizeBytes: 2048, kind: 'MESH', createdAt: 1_700_000_000_000, format: 'stl',
@@ -33,7 +33,7 @@ describe('DraftFiles', () => {
     let closed = 0
     const user = userEvent.setup()
     render(<DraftFiles {...props} close={() => { closed++ }} />)
-    expect(await screen.findByText('No files in this draft.')).toBeTruthy()
+    expect(await screen.findByText('Add at least one file to publish.')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Close files' }))
     expect(closed).toBe(1)
   })
@@ -84,7 +84,7 @@ describe('DraftFiles', () => {
       ['GET', /\/models\/m1$/, () => ({ thumbnailUpdatedAt: null })])
     FakeXhr.outcome = (xhr) => { uploaded = true; xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 }); xhr.finish(201) }
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose files', new File(['solid'], 'gear.stl'), new File(['v 0 0 0'], 'cube.obj'))
     expect(await screen.findByRole('link', { name: 'parts/gear.stl' })).toBeTruthy()
     expect(calls.filter((call) => call.path.endsWith('/files'))).toHaveLength(2)
@@ -102,7 +102,7 @@ describe('DraftFiles', () => {
     FakeXhr.outcome = (xhr) => xhr.finish(415, { detail: 'That file type is not supported.' })
     const user = userEvent.setup()
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose files', new File(['x'], 'tool.exe'))
     expect((await screen.findByRole('alert')).textContent).toBe('That file type is not supported.')
     FakeXhr.outcome = (xhr) => xhr.finish(201)
@@ -115,7 +115,7 @@ describe('DraftFiles', () => {
     installFetch(list([]))
     FakeXhr.outcome = (xhr) => xhr.onerror?.()
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose files', new File(['x'], 'a.stl'))
     expect((await screen.findByRole('alert')).textContent).toBe('The upload connection was interrupted. Try again.')
     FakeXhr.outcome = (xhr) => xhr.finish(500)
@@ -129,7 +129,7 @@ describe('DraftFiles', () => {
     FakeXhr.outcome = () => {}
     const user = userEvent.setup()
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose files', new File(['x'], 'slow.stl'))
     await user.click(await screen.findByRole('button', { name: 'Cancel upload of slow.stl' }))
     expect(await screen.findByText('Upload cancelled in this browser')).toBeTruthy()
@@ -139,7 +139,7 @@ describe('DraftFiles', () => {
   test('accepts dropped files', async () => {
     installFetch(list([]))
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     const dropped = new File(['x'], 'dropped.stl')
     fireEvent.drop(screen.getByRole('region', { name: 'Draft files' }), { dataTransfer: { files: [dropped] } })
     expect(await screen.findByText('Uploaded')).toBeTruthy()
@@ -150,7 +150,7 @@ describe('DraftFiles', () => {
     const versions: number[] = []
     const calls = installFetch(list([]), ['PUT', /\/models\/m1\/thumbnail$/, () => json({ updatedAt: 77 })])
     render(<DraftFiles {...props} thumbnailSaved={(version) => versions.push(version)} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose thumbnail PNG (up to 512 × 512 pixels)', new File([new Uint8Array(10)], 'thumb.png', { type: 'image/png' }))
     expect(await screen.findByText('Thumbnail saved.')).toBeTruthy()
     expect(versions).toEqual([77])
@@ -162,7 +162,7 @@ describe('DraftFiles', () => {
   test('refuses an oversized thumbnail locally and shows server refusals', async () => {
     const calls = installFetch(list([]), ['PUT', /\/models\/m1\/thumbnail$/, () => problem(400, 'The thumbnail must be a PNG of at most 512 × 512 pixels.')])
     render(<DraftFiles {...props} />)
-    await screen.findByText('No files in this draft.')
+    await screen.findByText('Add at least one file to publish.')
     pick('Choose thumbnail PNG (up to 512 × 512 pixels)', new File([new Uint8Array(1024 * 1024 + 1)], 'huge.png', { type: 'image/png' }))
     expect((await screen.findByRole('alert')).textContent).toBe('The thumbnail exceeds the 1 MiB size limit.')
     expect(calls.some((call) => call.method === 'PUT')).toBe(false)

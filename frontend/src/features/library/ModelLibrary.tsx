@@ -51,6 +51,10 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
   const [managing, setManaging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [uploads, setUploads] = useState<UploadItem[]>([])
+  // Transfer failed uploads to the new draft, then release the editor's file references.
+  useEffect(() => {
+    if (!editor && !busy && uploads.length) setUploads([])
+  }, [editor, busy, uploads.length])
   const uploadAbort = useRef<AbortController | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -168,10 +172,12 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
         }
       }
       if (failed < files.length) await ensureThumbnail(created.id, created.draftId, { signal: abort.signal })
-      setEditor(null)
-      setUploads([])
       await load(0)
-      if (failed > 0) setError(`Model created, but ${failed} of ${files.length} files did not upload. Open its files to add them again.`)
+      setLinked(created)
+      setEditor(null)
+      show(created.id, 'files')
+      if (failed > 0) setError(`Model created, but ${failed} of ${files.length} files did not upload. Check the upload list before publishing.`)
+      else if (!files.length) setNotice('Model created with an initial draft.')
       else setNotice(`Model created with ${files.length} ${files.length === 1 ? 'file' : 'files'}.`)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save your change.')
@@ -184,9 +190,8 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
   async function save(event: FormEvent<HTMLFormElement>, files: PendingFile[] = []) {
     event.preventDefault()
     const model = editor?.model
-    if (!model && files.length > 0) return createWithFiles(new FormData(event.currentTarget), files)
-    await change(model ? 'PUT' : 'POST', model ? `/models/${model.id}` : '/models',
-      model ? 'Model updated.' : 'Model created with an initial draft.', new FormData(event.currentTarget))
+    if (!model) return createWithFiles(new FormData(event.currentTarget), files)
+    await change('PUT', `/models/${model.id}`, 'Model updated.', new FormData(event.currentTarget))
   }
 
   async function remove(model: LibraryModel) {
@@ -200,15 +205,18 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
     }
   }
 
-  async function startDraft(item: LibraryModel) {
+  async function startDraft(item: LibraryModel, revision?: string) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const response = await write('POST', `/models/${item.id}/drafts`)
+      const fields = new FormData()
+      if (revision) fields.set('revision', revision)
+      const response = await write('POST', `/models/${item.id}/drafts`, fields)
       if (response.status === 401) return refreshSession()
       await requireSuccess(response)
-      await load(page)
+      const draft = await response.json() as { id: string }
+      patchModel(item.id, current => ({ ...current, draftId: draft.id }))
       show(item.id, 'files')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not start a new draft.')
@@ -233,7 +241,7 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
     }
   }
 
-  async function change(method: 'POST' | 'PUT' | 'DELETE', path: string, message: string, fields?: FormData) {
+  async function change(method: 'PUT' | 'DELETE', path: string, message: string, fields?: FormData) {
     setBusy(true)
     setError('')
     setNotice('')
@@ -358,12 +366,20 @@ export function ModelLibrary({ refreshSession, collectionsSlot }: {
           {open === 'organize' && <ModelLabels modelId={item.id} title={item.title} collections={item.collections}
             tags={item.tags} refreshSession={refreshSession} changed={() => { setLabelVersion((v) => v + 1); return reloadModel(item.id) }} close={() => show(null)} />}
           {open === 'preview' && !item.draftId && <RevisionPreview modelId={item.id} title={item.title} refreshSession={refreshSession}
+            startDraft={() => void startDraft(item)} starting={busy}
             close={() => show(null)} thumbnailSaved={thumbnailSaved} />}
           {open === 'history' && <RevisionHistory modelId={item.id} title={item.title} refreshSession={refreshSession}
+            starting={busy} startDraft={item.draftId ? undefined : revision => void startDraft(item, revision)}
+            resumeDraft={item.draftId ? () => show(item.id, 'files') : undefined}
             close={() => show(null)} changed={() => { void reloadModel(item.id).catch(() => {}) }} />}
-          {files && <DraftFiles modelId={item.id} draftId={item.draftId!} autoPreview={open === 'preview'}
+          {files && <DraftFiles key={item.draftId} initialUploads={uploads} modelId={item.id} draftId={item.draftId!} title={item.title} revision={item.revision} autoPreview={open === 'preview'}
             refreshSession={refreshSession} close={() => { show(null); void load(page) }}
-            published={() => { show(null); void load(page) }} thumbnailSaved={thumbnailSaved} />}
+            published={(sequence) => {
+              patchModel(item.id, current => ({ ...current, draftId: null, revision: sequence }))
+              show(null)
+              setNotice(`Published “${item.title}” as revision ${sequence}.`)
+              void load(page)
+            }} thumbnailSaved={thumbnailSaved} />}
         </ModelCard>
         )
       })}

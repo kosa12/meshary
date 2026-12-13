@@ -65,9 +65,6 @@ export function ModelCard({ item, disabled, selected, onSelect, filesOpen, hrefs
         </button>
         <div className="model-actions">
           {(item.draftId ? !filesOpen : item.revision !== null) && <Action Icon={Eye} label={`Preview ${item.title}`} disabled={disabled} onClick={onPreview} href={hrefs.preview} />}
-          {item.draftId && !filesOpen && <Action Icon={FolderOpen} label={`Files for ${item.title}`} disabled={disabled} onClick={onFiles} href={hrefs.files} />}
-          {item.revision !== null && <Action Icon={History} label={`History of ${item.title}`} disabled={disabled} onClick={onHistory} href={hrefs.history} />}
-          {!item.draftId && item.revision !== null && <Action Icon={FilePlus2} label={`New draft for ${item.title}`} disabled={disabled} onClick={onNewDraft} />}
           <Action Icon={Tags} label={`Organize ${item.title}`} disabled={disabled} onClick={onOrganize} href={hrefs.organize} />
           <Action Icon={Pencil} label={`Edit ${item.title}`} disabled={disabled} onClick={onEdit} />
           <Action Icon={Trash2} label={`Delete ${item.title}`} disabled={disabled} onClick={onDelete} danger />
@@ -79,9 +76,18 @@ export function ModelCard({ item, disabled, selected, onSelect, filesOpen, hrefs
         <div className="model-chips"><LabelChips collections={item.collections} tags={item.tags} /></div>
         <p className="model-foot">
           {state && <span className={item.revision !== null ? 'model-state published' : 'model-state'}>{state}</span>}
-          {item.revision !== null && item.draftId && <span className="model-state">New draft</span>}
+          {item.revision !== null && item.draftId && <span className="model-state">Draft open</span>}
           <time dateTime={new Date(item.updatedAt).toISOString()}>{new Date(item.updatedAt).toLocaleDateString()}</time>
         </p>
+        <div className="revision-actions">
+          {item.draftId && <a href={hrefs.files} aria-disabled={disabled} onClick={follow(onFiles, disabled)}
+            aria-label={`Edit draft files for ${item.title}`}><FolderOpen size={16} aria-hidden="true" />Edit draft</a>}
+          {!item.draftId && item.revision !== null && <button type="button" disabled={disabled} onClick={onNewDraft}
+            title={`Copy the files from r${item.revision} into an editable draft`} aria-label={`New draft for ${item.title}`}>
+            <FilePlus2 size={16} aria-hidden="true" />New draft</button>}
+          {item.revision !== null && <a href={hrefs.history} aria-disabled={disabled} onClick={follow(onHistory, disabled)}
+            aria-label={`History of ${item.title}`}><History size={16} aria-hidden="true" />History</a>}
+        </div>
       </div>
       {Children.toArray(children).length > 0 && (
         <div className="model-panel">
