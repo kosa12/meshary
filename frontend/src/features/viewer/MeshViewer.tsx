@@ -7,7 +7,7 @@ import { Camera, Focus, ImageIcon, Layers, Maximize, RotateCcw } from 'lucide-re
 import { OrbitControls } from '@react-three/drei'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, NeutralToneMapping, PerspectiveCamera, PMREMGenerator, SRGBColorSpace, Vector3 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type Plate, type ThreeMfInfo } from './meshPreview'
+import { canRenderMesh, checkPreviewSize, extractionReport, type ExtractionReport, type MeshData, type MeshReply, type MeshRequest, type Plate, type ThreeMfInfo } from './meshPreview'
 import { plateMesh } from './meshGeometry'
 import { cacheMesh, cachedMesh } from './meshCache'
 
@@ -135,17 +135,6 @@ function MeshScene({ mesh, options, view, capture }: {
       <OrbitControls ref={controls} domElement={gl.domElement} minDistance={0.1} maxDistance={120} />
     </>
   )
-}
-
-function canRenderMesh() {
-  try {
-    const context = document.createElement('canvas').getContext('webgl2')
-    if (!context) return false
-    context.getExtension('WEBGL_lose_context')?.loseContext()
-    return true
-  } catch {
-    return false
-  }
 }
 
 function MeshViewport({ mesh, onThumbnail, thumbnailBusy }: {

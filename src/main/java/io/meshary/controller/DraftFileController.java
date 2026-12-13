@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,7 +58,8 @@ class DraftFileController {
     @PutMapping(path = "/{file}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<DraftFile> upload(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model,
             @PathVariable UUID draft, @PathVariable UUID file, @RequestHeader(value = "X-Meshary-Path", required = false)
-            String encodedPath, MultipartHttpServletRequest request) {
+            String encodedPath, @RequestHeader(value = "X-Meshary-Replaces", required = false) UUID replaces,
+            MultipartHttpServletRequest request) {
         var owner = principal.getId();
         var existing = files.findForUpload(owner, model, draft, file);
         if (existing.isPresent()) {
@@ -75,7 +78,7 @@ class DraftFileController {
                 throw new InvalidUploadException("Send exactly one non-empty file in the multipart field 'file'.");
             }
             try (var input = uploadsForFile.getFirst().getInputStream()) {
-                return ResponseEntity.status(HttpStatus.CREATED).body(files.attach(owner, model, draft, file, path, input));
+                return ResponseEntity.status(HttpStatus.CREATED).body(files.attach(owner, model, draft, file, path, input, replaces));
             }
         } catch (MaxUploadSizeExceededException failure) {
             throw new BlobTooLargeException(policy.maxFileBytes());
@@ -86,6 +89,14 @@ class DraftFileController {
         } finally {
             uploads.release();
         }
+    }
+
+    @PostMapping("/{file}/restore")
+    @ResponseStatus(HttpStatus.CREATED)
+    DraftFile restore(@AuthenticationPrincipal AccountPrincipal principal, @PathVariable UUID model, @PathVariable UUID draft,
+            @PathVariable UUID file, @RequestParam UUID revision, @RequestParam UUID source,
+            @RequestParam(required = false) UUID replaces) {
+        return files.restore(principal.getId(), model, draft, file, revision, source, replaces);
     }
 
     @PutMapping(path = "/{file}/metadata", consumes = MediaType.APPLICATION_JSON_VALUE)

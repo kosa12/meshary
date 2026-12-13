@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeEach, afterEach, describe, expect, test } from 'bun:test'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RevisionHistory } from '../../../src/features/revisions'
@@ -19,6 +19,18 @@ const setup = (extra: Parameters<typeof installFetch> = [] as never, options: { 
 }
 
 describe('RevisionHistory', () => {
+  // The test DOM has no layout. Report observed history rows as visible.
+  const Observer = globalThis.IntersectionObserver
+  beforeEach(() => {
+    globalThis.IntersectionObserver = class extends Observer {
+      constructor(private readonly callback: IntersectionObserverCallback) { super(callback) }
+      override observe(target: Element) {
+        this.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this)
+      }
+    }
+  })
+  afterEach(() => { globalThis.IntersectionObserver = Observer })
+
   test('lists revisions newest first with changelog, file count and the current marker', async () => {
     installFetch(['GET', /\/revisions$/, () => [revision(2, { current: true, changelog: 'New lid' }), revision(1)]])
     setup()
@@ -34,16 +46,35 @@ describe('RevisionHistory', () => {
     expect(screen.getByRole('button', { name: 'Make r1 current' })).toBeTruthy()
   })
 
-  test('shows the files of a revision with download links, and hides them again', async () => {
-    installFetch(['GET', /\/revisions$/, () => [revision(1, { current: true })]],
-      ['GET', /\/revisions\/r1\/files$/, () => [file('f1', 'parts/gear.stl')]])
-    const user = userEvent.setup()
+  test('lists changes inline, links removed files to the previous publication and reuses file lists', async () => {
+    const gear = file('g', 'gear.stl')
+    const calls = installFetch(['GET', /\/revisions$/, () => [revision(3), revision(2), revision(1, { current: true })]],
+      ['GET', /r1\/files$/, () => [gear]],
+      ['GET', /r2\/files$/, () => [gear, file('lid', 'lid.stl')]],
+      ['GET', /r3\/files$/, () => [{ ...gear, id: 'new', sha256: 'changed' }, file('nut', 'nut.stl')]])
     setup()
-    await user.click(await screen.findByRole('button', { name: 'Files in r1' }))
-    const link = await screen.findByRole('link', { name: 'parts/gear.stl' })
-    expect(link.getAttribute('href')).toBe('/api/v1/models/m1/revisions/r1/files/f1')
-    await user.click(screen.getByRole('button', { name: 'Files in r1' }))
-    expect(screen.queryByRole('link', { name: 'parts/gear.stl' })).toBeNull()
+    const latest = within(await screen.findByRole('group', { name: 'Files in r3' }))
+    expect(await latest.findByText('Changed')).toBeTruthy()
+    expect(latest.getByText('Added')).toBeTruthy()
+    expect(latest.getByText('Removed')).toBeTruthy()
+    expect(latest.getByText('View 3D')).toBeTruthy()
+    expect(latest.getByText('lid.stl').getAttribute('href')).toBe('/api/v1/models/m1/revisions/r2/files/lid')
+    expect(latest.getByText('gear.stl').getAttribute('href')).toBe('/api/v1/models/m1/revisions/r3/files/new')
+    expect(screen.getByText('1 unchanged')).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Files in r1' })).getByText('Added')).toBeTruthy()
+    expect(screen.queryByText(/^(Compare|Show files)$/)).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByText(/Changes since/)).toBeNull()
+    expect(calls.filter(call => call.path.endsWith('/files'))).toHaveLength(3)
+  })
+
+  test('retries a failed file list without closing history', async () => {
+    let tries = 0
+    installFetch(['GET', /\/revisions$/, () => [revision(1)]],
+      ['GET', /r1\/files$/, () => tries++ ? [file('g', 'gear.stl')] : problem(500, 'Unavailable')])
+    setup()
+    await userEvent.setup().click(await screen.findByText('Retry'))
+    expect(await screen.findByText('gear.stl')).toBeTruthy()
   })
 
   test('makes an earlier revision current, reloads, and tells the library', async () => {
@@ -77,7 +108,7 @@ describe('RevisionHistory', () => {
 
   test('reports a failed change of the current revision without telling the library', async () => {
     installFetch(['GET', /\/revisions$/, () => [revision(2, { current: true }), revision(1)]],
-      ['PUT', /\/current$/, () => problem(404, 'The requested published revision could not be found.')])
+      ['GET', /\/files$/, () => []], ['PUT', /\/current$/, () => problem(404, 'The requested published revision could not be found.')])
     const user = userEvent.setup()
     const state = setup()
     await user.click(await screen.findByRole('button', { name: 'Make r1 current' }))

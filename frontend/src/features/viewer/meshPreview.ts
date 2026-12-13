@@ -31,6 +31,7 @@ export type ThreeMfInfo = {
   plates: Plate[]
 }
 export type MeshData = {
+  center?: [number, number, number]
   positions: Float32Array<ArrayBuffer>
   /** The file's own colors: sRGB 0–1, three per vertex like positions; -1 where the file gives no color. */
   colors?: Float32Array<ArrayBuffer>
@@ -72,5 +73,16 @@ export function extractionReport(result: MeshData | { error: string }): Extracti
   return {
     status: 'SUCCEEDED', parserVersion: PARSER_VERSION, dimensions: result.dimensions, unit: result.unit,
     triangles: result.triangles, objects: result.threeMf?.objects ?? null,
+  }
+}
+
+export function canRenderMesh() {
+  try {
+    const context = document.createElement('canvas').getContext('webgl2')
+    if (!context) return false
+    context.getExtension('WEBGL_lose_context')?.loseContext()
+    return true
+  } catch {
+    return false
   }
 }

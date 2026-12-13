@@ -15,7 +15,10 @@ machine, find them again, and preview them in the browser.
 - **3D preview in the browser.** Rotate, zoom and inspect STL, OBJ, 3MF and STEP files, with their size and triangle count.
   Thumbnails are generated for you. Everything is rendered by your browser; the server never processes your geometry.
 - **Revisions.** Publish a draft as a numbered revision that can no longer change, start a new draft from any revision, and
-  download any earlier revision.
+  download any earlier revision. Replace a draft file in place, review changes before publishing, or restore a file from history.
+  History lists added, removed and changed files under each revision. Each revision is compared with the previous publication.
+  Choose **View 3D** on a changed mesh for synchronized views or an overlay. Red marks removed faces and green marks added faces.
+  Re-exporting or simplifying a mesh can change its triangles even when its shape stays the same.
 - **Find things.** Collections, tags, favorites, full-text search and filters by format.
 - **Bulk import** from a folder, and bulk actions on many models at once.
 - **Several people on one server.** Each person has their own private library. An administrator manages accounts, sets
