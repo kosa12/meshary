@@ -49,6 +49,7 @@ export function ModelForm({ model, busy, uploads = [], onSubmit, onCancel, onCan
     <form className="editor" key={model?.id ?? 'new-model'} onSubmit={(event) => onSubmit(event, files)}>
       <button type="button" className="back" disabled={busy} onClick={onCancel}><ArrowLeft size={16} aria-hidden="true" />Back to library</button>
       <h3>{model ? 'Edit model' : 'New model'}</h3>
+      {creating && <p className="muted">Save a private draft first. You can add files and review them before publishing.</p>}
       <label>Title<input name="title" maxLength={120} value={title} required
         onChange={(event) => { setTitle(event.target.value); setTitleTouched(true) }} /></label>
       <label>Description<textarea name="description" maxLength={4000} defaultValue={model?.description ?? ''} rows={3} /></label>
